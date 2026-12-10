@@ -274,7 +274,6 @@ async function main() {
                 break;
             }
             checkForUpdate().catch(() => {});
-            if (!(await preflight())) break;
             const run = () => runDoctor(flags.includes("--fast"));
             if (flags.includes("--semantic-checks")) {
                 const { withSemanticChecks } = await import("./lib/semantic-checks.js");

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ask, askStream, chat, pickModel } from "../../cli/lib/llm.js";
-import { invalidateConfig } from "../../cli/lib/endpoints.js";
+import { emptyConfig, getConfig, invalidateConfig } from "../../cli/lib/endpoints.js";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -234,5 +234,82 @@ test("endpoint health requests target each supplied endpoint and model", async (
     ]);
   } finally {
     globalThis.fetch = original;
+  }
+});
+
+describe("route-aware failures", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test.each([
+    [401, "authentication"],
+    [429, "rate-limit"],
+    [408, "timeout"],
+    [503, "unavailable"],
+    [400, "rejected"],
+  ] as const)("HTTP %i is classified as %s on the actual endpoint and model", async (status, kind) => {
+    const { evaluationCompletion } = await import("../../cli/lib/llm.js");
+    const fetchMock = vi.fn(async () => jsonResponse({ error: { message: "private provider payload" } }, status));
+    vi.stubGlobal("fetch", fetchMock);
+    const completion = evaluationCompletion([{ role: "user", content: "fixture" }], "diagnose",
+      { endpoint: makeTestEndpoint(), model: "repair-model" }, 16);
+    await expect(completion).rejects.toMatchObject({
+      name: "ProviderError", kind, status,
+      route: { task: "diagnose", endpoint: "Test", model: "repair-model" },
+    });
+    await expect(completion).rejects.not.toThrow("private provider payload");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("transport failure is reported without logging transport internals or credentials", async () => {
+    const { evaluationCompletion } = await import("../../cli/lib/llm.js");
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("private transport details"); }));
+    const completion = evaluationCompletion([{ role: "user", content: "fixture" }], "diagnose",
+      { endpoint: makeTestEndpoint(), model: "repair-model" }, 16);
+    await expect(completion).rejects.toMatchObject({
+      kind: "network", message: '[diagnose @ "Test" / "repair-model"] Could not connect to the provider',
+    });
+  });
+
+  test.each([new Response("not-json"), jsonResponse({ unexpected: true })])(
+    "a malformed successful response is reported on the configured route without retry",
+    async response => {
+      const fetchMock = vi.fn(async () => response);
+      vi.stubGlobal("fetch", fetchMock);
+      await expect(ask("fixture", "diagnose")).rejects.toMatchObject({
+        kind: "invalid-response", route: { task: "diagnose", endpoint: "Test", model: "test-model" },
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
+test("an unset task route does not fall back to another configured endpoint", async () => {
+  const config = emptyConfig();
+  config.endpoints.push(makeTestEndpoint());
+  vi.mocked(getConfig).mockResolvedValueOnce(config);
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    await expect(ask("fixture", "diagnose")).rejects.toMatchObject({
+      kind: "configuration", route: { task: "diagnose", endpoint: null, model: null },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("an aborted provider request reports a route-aware timeout and does not retry", async () => {
+  const deadline = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+  const fetchMock = vi.fn(async () => { throw new Error("Aborted"); });
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    await expect(ask("fixture", "diagnose")).rejects.toMatchObject({
+      kind: "timeout", route: { task: "diagnose", endpoint: "Test", model: "test-model" },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  } finally {
+    deadline.mockRestore();
+    vi.unstubAllGlobals();
   }
 });

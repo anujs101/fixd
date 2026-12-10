@@ -57,7 +57,7 @@ export async function geminiFetch(
 
   if (!payload.stream) {
     const data = await res.json() as Record<string, unknown>;
-    const text = (data as any)?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+    const text = (data as any)?.candidates?.[0]?.content?.parts?.[0]?.text;
     const finishReason = (data as any)?.candidates?.[0]?.finishReason ?? "stop";
     const normalized = {
       usage: { prompt_tokens: (data as any).usageMetadata?.promptTokenCount, completion_tokens: (data as any).usageMetadata?.candidatesTokenCount, prompt_tokens_details: { cached_tokens: (data as any).usageMetadata?.cachedContentTokenCount } },

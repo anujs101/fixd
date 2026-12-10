@@ -43,7 +43,7 @@ export async function ollamaFetch(
 
   if (!payload.stream) {
     const data = await res.json() as Record<string, unknown>;
-    const content = (data as any)?.message?.content ?? "";
+    const content = (data as any)?.message?.content;
     const normalized = {
       usage: { prompt_tokens: (data as any).prompt_eval_count, completion_tokens: (data as any).eval_count },
       choices: [{

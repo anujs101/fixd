@@ -50,7 +50,7 @@ export async function anthropicFetch(
   if (!payload.stream) {
     // Normalize non-streaming response to OpenAI shape
     const data = await res.json() as Record<string, unknown>;
-    const content = (data as any)?.content?.[0]?.text ?? "";
+    const content = (data as any)?.content?.[0]?.text;
     const normalized = {
       usage: { prompt_tokens: (data as any).usage?.input_tokens, completion_tokens: (data as any).usage?.output_tokens, prompt_tokens_details: { cached_tokens: (data as any).usage?.cache_read_input_tokens } },
       choices: [{

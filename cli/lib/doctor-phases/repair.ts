@@ -159,7 +159,11 @@ export async function runRepairLoop(
       resetSession();
       setActiveProject(projectPath);
 
-      const responses = await sendMessage(fixPrompt, "diagnose").catch(() => [] as any[]);
+      const responses = await sendMessage(fixPrompt, "diagnose").catch(error => {
+        warn(error instanceof Error ? error.message : "Repair model request failed");
+        return null;
+      });
+      if (!responses) return;
       for (const msg of responses) {
         const clean = (msg.text ?? "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
         if (!clean.includes("<<<WRITE:") && !clean.includes("<<<EDIT:")) continue;

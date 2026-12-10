@@ -89,7 +89,11 @@ export function invalidateConfig(): void {
 }
 
 export async function getConfig(): Promise<FixdConfig> {
-    if (!_configCache) _configCache = await loadConfig();
+    if (!_configCache) {
+        const config = await loadConfig();
+        await migrateLegacyConfig(config);
+        _configCache = config;
+    }
     return _configCache;
 }
 
@@ -115,7 +119,7 @@ export function getRouting(
 
 /**
  * On first run after upgrading from the provider-centric model, detect legacy
- * env vars and create equivalent endpoints. Called once by the preflight check.
+ * env vars and create equivalent endpoints. Also called when an inference route first loads.
  * Returns true if migration was performed.
  */
 export async function migrateLegacyConfig(config: FixdConfig): Promise<boolean> {

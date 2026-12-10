@@ -73,100 +73,130 @@ function sleep(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, Math.min(ms, remainingMs())));
 }
 
-// ─── Fetch with retry (endpoint-agnostic) ─────────────────────────────────────
-// Preserves the P0-2 retry behavior: network errors, 429, and 5xx are retried
-// with backoff. Auth errors (401/403) throw immediately.
+type ProviderFailure = "configuration" | "authentication" | "rate-limit" | "timeout" |
+    "network" | "unavailable" | "rejected" | "invalid-response";
+
+type ProviderRoute = {
+    task: Task;
+    endpoint: string | null;
+    model: string | null;
+};
+
+const failureLabels: Record<ProviderFailure, string> = {
+    configuration: "No complete model route configured. Run `fixd config`.",
+    authentication: "Invalid API key or insufficient endpoint permissions",
+    "rate-limit": "Provider rate limit exceeded",
+    timeout: "Provider request timed out",
+    network: "Could not connect to the provider",
+    unavailable: "Provider temporarily unavailable",
+    rejected: "Provider rejected the request",
+    "invalid-response": "Provider returned an invalid completion response",
+};
+
+export class ProviderError extends Error {
+    constructor(readonly kind: ProviderFailure, readonly route: ProviderRoute, readonly status?: number) {
+        const selected = route.endpoint === null ? "" : ` @ ${JSON.stringify(route.endpoint)}`;
+        const model = route.model === null ? "" : ` / ${JSON.stringify(route.model)}`;
+        const http = status === undefined ? "" : ` (HTTP ${status})`;
+        super(`[${route.task}${selected}${model}] ${failureLabels[kind]}${http}`);
+        this.name = "ProviderError";
+    }
+}
+
+type ProviderResponse = { res: Response; route: ProviderRoute; signal: AbortSignal; requestId: string };
+
+function httpFailure(status: number): { kind: ProviderFailure; retryable: boolean } {
+    if (status === 401 || status === 403) return { kind: "authentication", retryable: false };
+    if (status === 429) return { kind: "rate-limit", retryable: true };
+    if (status === 408 || status === 504) return { kind: "timeout", retryable: true };
+    if ([500, 502, 503].includes(status)) return { kind: "unavailable", retryable: true };
+    return { kind: "rejected", retryable: false };
+}
+
+function retryDelay(response: Response | undefined, attempt: number, kind: ProviderFailure): number {
+    if (kind !== "rate-limit") return attempt * 5;
+    const retryAfter = response?.headers.get("retry-after");
+    const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter)
+        : retryAfter ? (Date.parse(retryAfter) - Date.now()) / 1000 : NaN;
+    return Number.isFinite(seconds) ? Math.max(0, Math.min(60, seconds)) : attempt * 15;
+}
 
 async function fetchWithRetry(
-    payload: ChatPayload,
+    payload: ChatPayload & { __task: Task },
     retries = 3,
     direct?: { endpoint: Endpoint; model: string },
-): Promise<Response> {
-    // Load config and resolve the endpoint + model for this task
-    // The task is embedded in a custom property on the payload (set by callers)
-    const task = (payload as any).__task as Task | undefined;
-    if (!task) throw new Error("Internal error: payload missing __task");
+): Promise<ProviderResponse> {
+    const { __task: task, ...body } = payload;
+    const config = direct ? undefined : await getConfig();
+    const { endpoint, model } = direct ?? getRouting(config!, task);
+    const route: ProviderRoute = {
+        task,
+        endpoint: endpoint?.name ?? (config?.routing[task]?.endpoint || null),
+        model: typeof model === "string" && model.trim() ? model : null,
+    };
+    if (!endpoint || !route.model) throw new ProviderError("configuration", route);
 
-    const { endpoint, model } = direct ?? getRouting(await getConfig(), task);
-
-    if (!endpoint) {
-        throw new Error(
-            `No endpoint configured for task "${task}". Run \`fixd config\` to set up endpoints and routing.`
-        );
-    }
-
-    // Override the model in the payload with the configured model
-    const resolvedPayload = { ...payload, model, messages: payload.messages.map(message => ({
+    const resolvedPayload = { ...body, model, messages: body.messages.map(message => ({
         ...message, content: redactContext(message.content, endpoint.apiKey),
     })) };
-    delete (resolvedPayload as any).__task;
-
     const contextBytes = estimatedContextBytes(resolvedPayload.messages as Message[]);
     if (contextBytes + (payload.max_tokens ?? 4096) > contextLimit()) {
         throw new Error("Request exceeds the context budget. Narrow the request or lower reserved output.");
     }
+
     const requestId = randomUUID();
     consumeBudget({ modelCalls: 1 });
-    for (let attempt = 1; attempt <= retries; attempt++) {
+    for (let attempt = 1; ; attempt++) {
         consumeBudget({ inputTokensReserved: contextBytes, outputTokensReserved: payload.max_tokens ?? 4096,
             retries: attempt === 1 ? 0 : 1 });
         const signal = requestDeadline();
         const started = Date.now();
-        let res: Response;
+        let res: Response | undefined;
+        let failure: { kind: ProviderFailure; retryable: boolean };
         try {
             res = await endpointFetch(endpoint, { ...resolvedPayload, signal });
-            event("provider", { requestId, provider: endpoint.compatibility, model, task, attempt,
-                contextBytes, durationMs: Date.now() - started, status: res.status });
-        } catch (err: any) {
-            if (err instanceof BudgetExceeded) throw err;
-            event("provider", { requestId, provider: endpoint.compatibility, model, task, attempt,
-                contextBytes, durationMs: Date.now() - started, status: signal.aborted ? "timeout" : "network-error" });
-            if (signal.aborted) throw new Error("Provider request timed out");
-            if (attempt < retries) {
-                const wait = attempt * 5;
-                const s = spin(`${endpoint.name} network error — retrying in ${wait}s (attempt ${attempt}/${retries})...`);
-                await sleep(wait * 1000);
-                s.stop();
-                continue;
+            if (res.ok) {
+                event("provider", { requestId, provider: endpoint.compatibility, ...route, attempt,
+                    contextBytes, durationMs: Date.now() - started, status: res.status });
+                return { res, route, signal, requestId };
             }
-            throw new Error(`${endpoint.name} unreachable: ${err.message}`);
+            failure = httpFailure(res.status);
+            void res.body?.cancel().catch(() => {});
+        } catch (error) {
+            if (error instanceof BudgetExceeded) throw error;
+            failure = signal.aborted ? { kind: "timeout", retryable: false }
+                : error instanceof SyntaxError || error instanceof ProviderError
+                    ? { kind: "invalid-response", retryable: false }
+                    : { kind: "network", retryable: true };
         }
 
-        if (res.ok) return res;
-
-        if (res.status === 429) {
-            const retryAfter = res.headers.get("retry-after");
-            const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter)
-                : retryAfter ? (Date.parse(retryAfter) - Date.now()) / 1000 : NaN;
-            const waitSeconds = Number.isFinite(seconds) ? Math.max(0, Math.min(60, seconds)) : attempt * 15;
-            if (attempt < retries) {
-                const s = spin(`${endpoint.name} rate limited — waiting ${waitSeconds}s (attempt ${attempt}/${retries})...`);
-                await sleep(waitSeconds * 1000);
-                s.stop();
-                continue;
-            }
-            throw new Error(`${endpoint.name} rate limit exceeded. Wait ${waitSeconds}s and retry.`);
-        }
-
-        if (res.status === 401 || res.status === 403) {
-            throw new Error(`Invalid API key for endpoint "${endpoint.name}". Check \`fixd config\`.`);
-        }
-
-        if (res.status === 500 || res.status === 502 || res.status === 503 || res.status === 504) {
-            if (attempt < retries) {
-                const wait = attempt * 5;
-                const s = spin(`${endpoint.name} unavailable (${res.status}) — retrying in ${wait}s...`);
-                await sleep(wait * 1000);
-                s.stop();
-                continue;
-            }
-            throw new Error(`${endpoint.name} is currently unavailable. Try again in a moment.`);
-        }
-
-        throw new Error(`Provider rejected the request (HTTP ${res.status})`);
+        event("provider", { requestId, provider: endpoint.compatibility, ...route, attempt,
+            contextBytes, durationMs: Date.now() - started, status: res?.status ?? null, failure: failure.kind });
+        const error = new ProviderError(failure.kind, route, res?.status);
+        if (!failure.retryable || attempt >= retries) throw error;
+        const wait = retryDelay(res, attempt, failure.kind);
+        const spinner = spin(`${error.message} — retrying in ${wait}s`);
+        try { await sleep(wait * 1000); } finally { spinner.stop(); }
     }
+}
 
-    throw new Error(`${endpoint.name} request failed after all retries.`);
+function invalidResponse({ route, signal, requestId, res }: ProviderResponse): ProviderError {
+    const kind = signal.aborted ? "timeout" : "invalid-response";
+    event("provider-response-error", { requestId, ...route, status: res.status, failure: kind });
+    return new ProviderError(kind, route);
+}
+
+async function readCompletion(response: ProviderResponse) {
+    const data = await response.res.json().catch(() => { throw invalidResponse(response); });
+    const choice = data?.choices?.[0];
+    const content = choice?.message?.content;
+    if (typeof content !== "string") throw invalidResponse(response);
+    const { usage } = data;
+    if (Number.isFinite(usage?.prompt_tokens) || Number.isFinite(usage?.completion_tokens)) {
+        event("usage", { requestId: response.requestId, ...response.route, input: usage.prompt_tokens ?? null,
+            output: usage.completion_tokens ?? null, cachedInput: usage.prompt_tokens_details?.cached_tokens ?? null });
+    }
+    return { content, usage, finishReason: choice.finish_reason };
 }
 
 export async function probeEndpoint(endpoint: Endpoint, model: string): Promise<void> {
@@ -175,11 +205,7 @@ export async function probeEndpoint(endpoint: Endpoint, model: string): Promise<
         model, messages: [{ role: "user", content: "Ping" }],
         stream: false, max_tokens: 16, __task: "classify",
     };
-    const response = await fetchWithRetry(payload, 1, { endpoint, model });
-    const data = await response.json().catch(() => null);
-    if (typeof data?.choices?.[0]?.message?.content !== "string") {
-        throw new Error("Provider returned an invalid completion response");
-    }
+    await readCompletion(await fetchWithRetry(payload, 1, { endpoint, model }));
 }
 
 /** One explicit evaluation request. No preflight, implicit routing, or retry. */
@@ -191,13 +217,10 @@ export async function evaluationCompletion(
         max_tokens: maxTokens, __task: task,
     };
     const response = await fetchWithRetry(payload, 1, route);
-    const data = await response.json();
-    const text = data?.choices?.[0]?.message?.content;
-    const usage = data?.usage;
+    const { content, usage, finishReason } = await readCompletion(response);
     const metric = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
-    if (typeof text !== "string" || data?.choices?.[0]?.finish_reason === "length")
-        throw new Error("Invalid or truncated provider completion");
-    return { text, inputTokens: metric(usage?.prompt_tokens), outputTokens: metric(usage?.completion_tokens),
+    if (finishReason === "length") throw invalidResponse(response);
+    return { text: content, inputTokens: metric(usage?.prompt_tokens), outputTokens: metric(usage?.completion_tokens),
         cachedTokens: metric(usage?.prompt_tokens_details?.cached_tokens) };
 }
 
@@ -229,19 +252,11 @@ export async function ask(
         temperature,
         max_tokens,
         __task: task,
-    } as ChatPayload & { __task: Task });
+    });
 
-    const data = (await res.json()) as any;
-    const usage = data.usage;
-    if (Number.isFinite(usage?.prompt_tokens) || Number.isFinite(usage?.completion_tokens)) {
-        event("usage", { input: usage.prompt_tokens ?? null, output: usage.completion_tokens ?? null,
-            cachedInput: usage.prompt_tokens_details?.cached_tokens ?? null });
-    }
-    const choice = data.choices?.[0];
-    if (choice?.finish_reason === "length") {
-        warn("⚠ agent response was truncated (token limit hit) — output may be incomplete");
-    }
-    return stripThink(choice?.message?.content ?? "").trim();
+    const { content, finishReason } = await readCompletion(res);
+    if (finishReason === "length") warn("⚠ agent response was truncated (token limit hit) — output may be incomplete");
+    return stripThink(content).trim();
 }
 
 /**
@@ -265,17 +280,17 @@ export async function* askStream(
         temperature,
         max_tokens,
         __task: task,
-    } as ChatPayload & { __task: Task });
+    });
 
-    if (!res.body) throw new Error("No response body for streaming request");
+    if (!res.res.body) throw invalidResponse(res);
 
-    const reader = res.body.getReader();
+    const reader = res.res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
     let visible = "";
 
     while (true) {
-        const { done, value } = await reader.read();
+        const { done, value } = await reader.read().catch(() => { throw invalidResponse(res); });
         if (done) break;
 
         buffer += decoder.decode(value, { stream: true });
@@ -324,17 +339,9 @@ export async function chat(messages: Message[], task: Task): Promise<string> {
         temperature,
         max_tokens,
         __task: effectiveTask,
-    } as ChatPayload & { __task: Task });
+    });
 
-    const data = (await res.json()) as any;
-    const usage = data.usage;
-    if (Number.isFinite(usage?.prompt_tokens) || Number.isFinite(usage?.completion_tokens)) {
-        event("usage", { input: usage.prompt_tokens ?? null, output: usage.completion_tokens ?? null,
-            cachedInput: usage.prompt_tokens_details?.cached_tokens ?? null });
-    }
-    const choice = data.choices?.[0];
-    if (choice?.finish_reason === "length") {
-        warn("⚠ agent response was truncated (token limit hit) — output may be incomplete");
-    }
-    return stripThink(choice?.message?.content ?? "").trim();
+    const { content, finishReason } = await readCompletion(res);
+    if (finishReason === "length") warn("⚠ agent response was truncated (token limit hit) — output may be incomplete");
+    return stripThink(content).trim();
 }
