@@ -205,9 +205,9 @@ async function launchUndo() {
     await runUndo();
 }
 
-async function runDoctor(fast = false, plan = false) {
+async function runDoctor(fast = false, plan = false, semanticChecks = false) {
     const { runDoctor: _runDoctor } = await import("./doctor.js");
-    await _runDoctor(undefined, fast, plan);
+    await _runDoctor(undefined, fast, plan, { semanticChecks });
 }
 
 async function runInit(useDefaults = false) {
@@ -273,16 +273,7 @@ async function main() {
                 await runDoctor(false, true);
                 break;
             }
-            checkForUpdate().catch(() => {});
-            const run = () => runDoctor(flags.includes("--fast"));
-            if (flags.includes("--semantic-checks")) {
-                const { withSemanticChecks } = await import("./lib/semantic-checks.js");
-                const { confirm } = await import("./lib/display.js");
-                await withSemanticChecks(process.cwd(), async description => {
-                    info(description);
-                    return confirm("Allow these project commands during verification? They can run project code and modify files.");
-                }, run);
-            } else await run();
+            await runDoctor(flags.includes("--fast"), false, flags.includes("--semantic-checks"));
             break;
         }
         case "init": {
@@ -328,11 +319,7 @@ async function main() {
 }
 
 async function launch() {
-    const [command, ...flags] = process.argv.slice(2);
-    if (command === "doctor" && !flags.some(flag => ["--plan", "--help", "-h", "--version", "-v"].includes(flag))) {
-        const { withSessionBudget } = await import("./lib/session-budget.js");
-        return withSessionBudget(main, process.cwd());
-    }
+    const [command] = process.argv.slice(2);
     if (command === "init" || command === "deploy" || command === "status") {
         const { withSessionBudget } = await import("./lib/session-budget.js");
         return withSessionBudget(main);

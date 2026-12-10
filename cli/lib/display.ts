@@ -457,11 +457,23 @@ export function prompt(question: string): Promise<string> {
 }
 
 export function confirm(question: string): Promise<boolean> {
-    return new Promise((resolve) => {
-        inputInterface().question(
-            `\n  ${C.cyan("?")} ${chalk.bold.white(question)} ${chalk.dim("(y/n) › ")}`,
-            (answer) => resolve(answer.trim().toLowerCase().startsWith("y"))
-        );
+    return new Promise((resolve, reject) => {
+        const input = inputInterface();
+        const declinedOnClose = () => resolve(false);
+        input.once("close", declinedOnClose);
+        try {
+            input.question(
+                `\n  ${C.cyan("?")} ${chalk.bold.white(question)} ${chalk.dim("(y/n) › ")}`,
+                answer => {
+                    input.off("close", declinedOnClose);
+                    resolve(/^(y|yes)$/i.test(answer.trim()));
+                }
+            );
+        } catch (error) {
+            input.off("close", declinedOnClose);
+            if ((error as NodeJS.ErrnoException).code === "ERR_USE_AFTER_CLOSE") resolve(false);
+            else reject(error);
+        }
     });
 }
 

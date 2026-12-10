@@ -41,4 +41,9 @@ Approved semantic checks use the project's working directory and a reduced inher
 
 ## Doctor provider checks
 
-Doctor starts with local diagnostics. Each inference task uses only its configured endpoint and model when a completion is needed. A failed request identifies the task, endpoint alias and configured model. The shared provider layer distinguishes configuration, authentication, rate limits, timeouts, connection failures, temporary unavailability, rejected requests and invalid completions. It records route and attempt metadata without echoing provider error bodies. Use `fixd status` for deliberate checks across all configured endpoints.
+After checkout approval, doctor starts with local diagnostics. Each inference task uses only its configured endpoint and model when a completion is needed. A failed request identifies the task, endpoint alias and configured model. The shared provider layer distinguishes configuration, authentication, rate limits, timeouts, connection failures, temporary unavailability, rejected requests and invalid completions. It records route and attempt metadata without echoing provider error bodies. Use `fixd status` for deliberate checks across all configured endpoints.
+
+
+## Trusting a checkout
+
+Each interactive doctor session asks for an explicit `y` or `yes` before it runs project diagnostics. This applies to `--fast` as well. Declining or providing no answer shows the static plan without running project tools, invoking a model, or writing project session state. Both `fixd plan` and `fixd doctor --plan` skip the prompt and remain static. The approval expires with the session. Exact semantic commands, model-generated commands and patches still have their separate approvals. Approved project tools run with the current account's permissions.

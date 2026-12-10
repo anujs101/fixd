@@ -1,4 +1,7 @@
-import { sessionStopReason } from "./lib/session-budget.js";
+import { realpath } from "node:fs/promises";
+import { checkForUpdate } from "./lib/versionCheck.js";
+import { withSemanticChecks } from "./lib/semantic-checks.js";
+import { sessionStopReason, withSessionBudget } from "./lib/session-budget.js";
 import { rememberVerifiedRepair } from "./lib/verified-memory.js";
 import { compareChecks } from "./lib/verification.js";
 import type { CheckerPlugin } from "./lib/checker-types.js";
@@ -33,7 +36,7 @@ import { captureVerification, verifyAfterFix } from "./lib/doctor-phases/verify.
 import {
     printHeader, agentSays, printCommandResult,
     spin, section, info, warn, success, printIssue, printFix,
-    prompt, closePrompt, bye,
+    prompt, confirm, closePrompt, bye,
 } from "./lib/display.js";
 
 import { buildScanContext, runScanPhase as _runScanPhase } from "./lib/doctor-phases/scan.js";
@@ -322,9 +325,35 @@ async function agenticTurn(
 
 // ─── Orchestrator ───────────────────────────────────────────────────────────
 
-export async function runDoctor(cwd?: string, fast = false, plan = false) {
-    const projectPath = cwd ?? process.cwd();
-    if (plan) return runReadOnlyPlan(projectPath);
+export async function runDoctor(cwd?: string, fast = false, plan = false, options: { semanticChecks?: boolean } = {}) {
+    const requestedPath = cwd ?? process.cwd();
+    if (plan) return runReadOnlyPlan(requestedPath);
+
+    const projectPath = await realpath(requestedPath);
+    info(`Project: ${JSON.stringify(projectPath)}`);
+    info("Doctor can invoke repository tools such as compilers, linters, and Git. They run with your local permissions and may execute project code.");
+    if (!await confirm("Trust this checkout to run diagnostic tools for this session?")) {
+        closePrompt();
+        info("Project tools declined. Showing the static plan.");
+        return runReadOnlyPlan(projectPath);
+    }
+
+    try {
+        return await withSessionBudget(async () => {
+            checkForUpdate().catch(() => {});
+            const run = () => runApprovedDoctor(projectPath, fast);
+            if (!options.semanticChecks) return run();
+            return withSemanticChecks(projectPath, async description => {
+                info(description);
+                return confirm("Allow these project commands during verification? They can run project code and modify files.");
+            }, run);
+        }, projectPath);
+    } finally {
+        closePrompt();
+    }
+}
+
+async function runApprovedDoctor(projectPath: string, fast: boolean) {
     resetBackupSession();
     clearNormalizedPatchHistory();
     setActiveProject(projectPath);
@@ -397,8 +426,6 @@ export async function runDoctor(cwd?: string, fast = false, plan = false) {
             chatState.memory = currentMemory;
         }
     }
-    closePrompt();
-
     currentMemory = await summarizeSession(currentMemory, sessionLog.join("\n"), sessionChangedFiles);
     await saveMemory(currentMemory);
     bye();
