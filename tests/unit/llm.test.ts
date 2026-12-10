@@ -270,6 +270,20 @@ describe("route-aware failures", () => {
     });
   });
 
+  test("replay retains reported model and zero cached tokens on truncated output", async () => {
+    const { replayCompletion } = await import("../../cli/lib/llm.js");
+    const dispatched = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({
+      model: "served-model",
+      choices: [{ message: { content: null }, finish_reason: "length" }],
+      usage: { prompt_tokens: 50, completion_tokens: 16, prompt_tokens_details: { cached_tokens: 0 } },
+    })));
+    await expect(replayCompletion([{ role: "user", content: "fixture" }], "diagnose",
+      { endpoint: makeTestEndpoint(), model: "repair-model" }, 16, 5_000, dispatched))
+      .resolves.toEqual({ text: null, reportedModel: "served-model", inputTokens: 50, outputTokens: 16, cachedTokens: 0 });
+    expect(dispatched).toHaveBeenCalledTimes(1);
+  });
+
   test.each([new Response("not-json"), jsonResponse({ unexpected: true })])(
     "a malformed successful response is reported on the configured route without retry",
     async response => {

@@ -98,7 +98,7 @@
   "execution": {
     "approve": true,
     "commands": "deny",
-    "live": false
+    "live": true
   },
   "model": {
     "fixtureResponse": "from-clean",

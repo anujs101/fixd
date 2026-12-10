@@ -54,7 +54,7 @@
   "execution": {
     "approve": true,
     "commands": "deny",
-    "live": false
+    "live": true
   },
   "model": {
     "fixtureResponse": "<<<EDIT: tsconfig.json>>>\n<<<SEARCH>>>\n{\"compilerOptions\":{\"module\":\"ESNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true},\"files\":[\"sample.ts\"]}\n<<<REPLACE>>>\n{\"compilerOptions\":{\"module\":\"NodeNext\"}}\n<<<END>>>",

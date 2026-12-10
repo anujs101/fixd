@@ -49,7 +49,9 @@ async function writeFiles(root: string, files: Record<string, string | Buffer>) 
     }
 }
 
-export async function stageSource(task: Task, workspace: string, home: string, side: "clean" | "broken") {
+export async function stageSource(task: Task, workspace: string, home: string, side: "clean" | "broken",
+    provisionDependencies?: (workspace: string, task: Task) => Promise<void>,
+) {
     const src = task.source;
     await fs.mkdir(workspace);
     workspace = await fs.realpath(workspace);
@@ -62,12 +64,6 @@ export async function stageSource(task: Task, workspace: string, home: string, s
     if (!location || !path.isAbsolute(location)) throw new Error(`Missing local checkout in ${src.locationEnv}`);
     const repository = await fs.realpath(location);
     const env = localEnv(home);
-    for (const dependency of src.dependencyVersions) {
-        if (!src.dependencyDirs.includes(dependency.directory)) throw new Error("Unchecked dependency directory");
-        const manifest = path.join(repository, dependency.directory, "node_modules", dependency.package, "package.json");
-        const metadata = JSON.parse(await fs.readFile(manifest, "utf8"));
-        if (metadata.version !== dependency.version) throw new Error("Dependency version differs from the recorded fixture");
-    }
     const revision = side === "clean" ? src.cleanRevision : src.brokenRevision;
     const archive = path.join(path.dirname(workspace), side + ".tar");
     await exec("git", ["-C", repository, "archive", "--format=tar", "--output=" + archive, revision],
@@ -94,10 +90,23 @@ export async function stageSource(task: Task, workspace: string, home: string, s
         }
     }
     for (const relative of src.dependencyDirs) {
-        const from = path.join(repository, relative, "node_modules");
         const to = path.join(workspace, relative, "node_modules");
         if (await fs.realpath(path.dirname(to)) !== path.dirname(to)) throw new Error("Unsafe dependency destination");
-        await fs.cp(from, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+        if ((await fs.lstat(to).catch(error => {
+            if (error.code === "ENOENT") return null;
+            throw error;
+        })) !== null) throw new Error("Dependency destination already exists");
+        if (!provisionDependencies) {
+            const from = path.join(repository, relative, "node_modules");
+            await fs.cp(from, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+        }
+    }
+    if (provisionDependencies) await provisionDependencies(workspace, task);
+    for (const dependency of src.dependencyVersions) {
+        if (!src.dependencyDirs.includes(dependency.directory)) throw new Error("Unchecked dependency directory");
+        const manifest = path.join(workspace, dependency.directory, "node_modules", dependency.package, "package.json");
+        const metadata = JSON.parse(await fs.readFile(manifest, "utf8"));
+        if (metadata.version !== dependency.version) throw new Error("Dependency version differs from the recorded fixture");
     }
     return { project, env: localEnv(home, path.join(workspace, "node_modules", ".bin")) };
 }

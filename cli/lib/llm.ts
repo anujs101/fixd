@@ -126,6 +126,7 @@ async function fetchWithRetry(
     retries = 3,
     direct?: { endpoint: Endpoint; model: string },
     timeoutMs?: number,
+    onDispatch?: () => void,
 ): Promise<ProviderResponse> {
     const { __task: task, ...body } = payload;
     const config = direct ? undefined : await getConfig();
@@ -155,6 +156,7 @@ async function fetchWithRetry(
         let res: Response | undefined;
         let failure: { kind: ProviderFailure; retryable: boolean };
         try {
+            onDispatch?.();
             res = await endpointFetch(endpoint, { ...resolvedPayload, signal });
             if (res.ok) {
                 event("provider", { requestId, provider: endpoint.compatibility, ...route, attempt,
@@ -187,17 +189,18 @@ function invalidResponse({ route, signal, requestId, res }: ProviderResponse): P
     return new ProviderError(kind, route);
 }
 
-async function readCompletion(response: ProviderResponse) {
+async function readCompletion(response: ProviderResponse, keepTruncatedUsage = false) {
     const data = await response.res.json().catch(() => { throw invalidResponse(response); });
     const choice = data?.choices?.[0];
     const content = choice?.message?.content;
-    if (typeof content !== "string") throw invalidResponse(response);
+    if (typeof content !== "string" && !(keepTruncatedUsage && choice?.finish_reason === "length"))
+        throw invalidResponse(response);
     const { usage } = data;
     if (Number.isFinite(usage?.prompt_tokens) || Number.isFinite(usage?.completion_tokens)) {
         event("usage", { requestId: response.requestId, ...response.route, input: usage.prompt_tokens ?? null,
             output: usage.completion_tokens ?? null, cachedInput: usage.prompt_tokens_details?.cached_tokens ?? null });
     }
-    return { content, usage, finishReason: choice.finish_reason };
+    return { content: typeof content === "string" ? content : "", usage, finishReason: choice.finish_reason, model: data.model };
 }
 
 export async function probeEndpoint(endpoint: Endpoint, model: string): Promise<void> {
@@ -213,15 +216,34 @@ export async function probeEndpoint(endpoint: Endpoint, model: string): Promise<
 export async function evaluationCompletion(
     messages: Message[], task: Task, route: { endpoint: Endpoint; model: string }, maxTokens: number, timeoutMs?: number,
 ) {
+    const { text, inputTokens, outputTokens, cachedTokens } =
+        await requestEvaluation(messages, task, route, maxTokens, timeoutMs, false);
+    return { text: text!, inputTokens, outputTokens, cachedTokens };
+}
+
+/** Preserve reported usage even when the replay cannot use a truncated completion. */
+export function replayCompletion(
+    messages: Message[], task: Task, route: { endpoint: Endpoint; model: string }, maxTokens: number, timeoutMs: number,
+    onDispatch: () => void,
+) {
+    return requestEvaluation(messages, task, route, maxTokens, timeoutMs, true, onDispatch);
+}
+
+async function requestEvaluation(
+    messages: Message[], task: Task, route: { endpoint: Endpoint; model: string }, maxTokens: number,
+    timeoutMs: number | undefined, keepTruncatedUsage: boolean, onDispatch?: () => void,
+) {
     const payload: ChatPayload & { __task: Task } = {
         model: route.model, messages, stream: false, temperature: 0, redirect: "error",
         max_tokens: maxTokens, __task: task,
     };
-    const response = await fetchWithRetry(payload, 1, route, timeoutMs);
-    const { content, usage, finishReason } = await readCompletion(response);
+    const response = await fetchWithRetry(payload, 1, route, timeoutMs, onDispatch);
+    const { content, usage, finishReason, model } = await readCompletion(response, keepTruncatedUsage);
     const metric = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
-    if (finishReason === "length") throw invalidResponse(response);
-    return { text: content, inputTokens: metric(usage?.prompt_tokens), outputTokens: metric(usage?.completion_tokens),
+    if (finishReason === "length" && !keepTruncatedUsage) throw invalidResponse(response);
+    return { text: finishReason === "length" ? null : content,
+        reportedModel: typeof model === "string" ? redactContext(model, route.endpoint.apiKey).slice(0, 160) : null,
+        inputTokens: metric(usage?.prompt_tokens), outputTokens: metric(usage?.completion_tokens),
         cachedTokens: metric(usage?.prompt_tokens_details?.cached_tokens) };
 }
 

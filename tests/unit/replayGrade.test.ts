@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { grade, validateBaseline, type Observation } from "../../evaluation/replay/grade.js";
 import { decodeTask } from "../../evaluation/replay/task.js";
-import { containerArgs, fixtureReply } from "../../evaluation/replay/controller.js";
+import { containerArgs, containerProject, fixtureReply } from "../../evaluation/replay/controller.js";
 
 const fixture = JSON.parse(readFileSync(new URL("../../evaluation/tasks/semantic-only.v1.json", import.meta.url), "utf8"));
 const task = decodeTask(fixture);
@@ -56,5 +56,9 @@ test("live container invocation requires an immutable local image and no network
     expect(() => containerArgs("sha256:" + "a".repeat(64), "/workspace,evil", "/trial")).toThrow();
     const args = containerArgs("sha256:" + "a".repeat(64), "/workspace", "/trial");
     expect(args).toEqual(expect.arrayContaining(["--pull=never", "--network=none", "--read-only",
-        "--cap-drop=ALL", "type=bind,src=/workspace,dst=/trial"]));
+        "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=96", "--memory=1g", "--cpus=2",
+        "HOME=/tmp", "npm_config_offline=true", "type=bind,src=/workspace,dst=/trial"]));
+    const traceOps = decodeTask(JSON.parse(readFileSync(new URL(
+        "../../evaluation/tasks/traceops-followup.v1.json", import.meta.url), "utf8")));
+    expect(containerProject(traceOps)).toBe("/trial/apps/demo-service");
 });
