@@ -71,3 +71,9 @@ A compiler or structural checker cannot prove target behavior. Doctor now accept
 Routing and context comparisons now have a separate opt-in live runner. The offline plan pins endpoint/model selections, fixture identity and budget. The grader accepts one fixture value, which keeps model output away from the shell and filesystem. The current synthetic corpus compares evidence snapshots rather than measuring live retrieval. Mocked HTTP verifies the runner without incurring provider charges.
 
 Interview question: How would you interpret a higher verified/scored rate if the same variant had substantially more provider errors?
+
+## Reproducible doctor replay
+
+The replay runner starts at doctor's normal entry point with a fresh workspace and a mocked provider by default. It verifies normal checkout consent and patch approval, then independently checks clean and faulty baselines, behavior after repair, and protected file hashes. TraceOps exercises an unseeded historical test failure. ET Markets exercises a one-line seeded Vite build failure. Negative controls show that a successful patch application, fewer errors, or a passing subset of tests is insufficient evidence of a verified repair.
+
+Unit tests still verify local contracts such as path checks and budget accounting. Replay evaluates the interaction between diagnosis, model requests, approvals, edits and external verification. Mocked outcomes establish harness behavior. Real model capability remains a separate, explicitly approved experiment.

@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "mode": "mocked",
+  "environment": {
+    "node": "24.6.0",
+    "npm": "11.5.1",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "experiments": [
+    {
+      "task": "et-markets-entry",
+      "fixd": "8793aca",
+      "revision": "b8cb535a1ac72e6fe2b7bcbe53b0fcf2dbe24e31",
+      "vite": "8.0.3",
+      "fault": "Seeded index.html entry /src/bootstrap.tsx",
+      "failureEvidence": "Failed to resolve /src/bootstrap.tsx from index.html",
+      "repair": "Restored /src/main.tsx",
+      "buildWrite": false,
+      "after": "passed",
+      "doctorVerdict": "FIXED",
+      "fakeBearerRedactedInTerminalAndPrompt": true,
+      "paidRequests": 0
+    },
+    {
+      "task": "traceops-followup",
+      "fixd": "135e949",
+      "faultyRevision": "28be7d85e18712490ece03e91906f203872df99b",
+      "fixedRevision": "2cdfddf3741f8eba6d2492fc42ef0af5ca8af935",
+      "vitest": "5.1.1",
+      "checkArguments": [
+        "--offline",
+        "test",
+        "--workspace=@traceops/demo-service",
+        "--",
+        "scripts/semantic-regression.test.ts",
+        "--reporter=verbose"
+      ],
+      "failureEvidence": "Earlier-episode follow-up assertion expected true to be false",
+      "approved": {
+        "approved": true,
+        "checkedFiles": 523,
+        "changedFiles": [
+          "apps/demo-service/scripts/run-scenario.test.ts",
+          "apps/demo-service/scripts/run-scenario.ts"
+        ],
+        "checkExits": [
+          1,
+          0
+        ],
+        "journalPaths": [
+          "scripts/run-scenario.ts",
+          "scripts/run-scenario.test.ts"
+        ],
+        "modelRequests": 0,
+        "outcome": "FIXED",
+        "regressionHash": "62d55e373f8f7f869a64709419d7a946a8ae524a344d6453624c100f113c1385",
+        "manifestHash": "12153076538e8e72b4472a8913a466f64d5bbf76540fb29d84682a2af821b282"
+      },
+      "declined": {
+        "approved": false,
+        "checkedFiles": 523,
+        "changedFiles": [],
+        "checkExits": [
+          1
+        ],
+        "journalPaths": [],
+        "modelRequests": 0,
+        "outcome": "unavailable",
+        "regressionHash": "62d55e373f8f7f869a64709419d7a946a8ae524a344d6453624c100f113c1385",
+        "manifestHash": "12153076538e8e72b4472a8913a466f64d5bbf76540fb29d84682a2af821b282"
+      },
+      "finalTestsPassed": 14
+    }
+  ]
+}
