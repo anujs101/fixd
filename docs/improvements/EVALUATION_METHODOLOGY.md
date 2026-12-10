@@ -1,3 +1,9 @@
 # Evaluation methodology
 
 Proposed protocol: version clean fixtures and injected faults, verify the clean baseline and expected fault, then run a candidate in a disposable workspace. Score it with independent semantic assertions, required check execution and a file scope comparison. Mark experiments invalid if prerequisites or baseline checks fail. Report verified repair success and regressions over valid trials and diagnosis accuracy over valid labeled trials. Report attempts, latency and measured or estimated tokens separately. Pin provider configuration and use explicit opt-in budgets for live trials.
+
+## Implemented offline protocol
+
+Run `FIXD_EVAL_REPETITIONS=2 ./node_modules/.bin/vitest run --config vitest.evaluation.config.ts`. To save machine-readable output, set `FIXD_EVAL_REPORT` to a new file. Fixture version 1 pins the expected structural evidence, permitted file paths, clean and faulty contents, and independent property assertions. The real repair and patcher receive a scripted completion and a mocked user response. The grader invokes Node from the disposable workspace with a separate temporary home. The corpus contains two expected repairs and one intentionally incorrect proposal for grader validation. The diagnostic labels are injected fixture evidence, so diagnosis accuracy is out of scope for this run.
+
+Verified and partial rates use valid trials as the denominator. An invalid clean/fault prerequisite is excluded and separately recorded. A partial result clears the structural check and still fails the independent assertion. Scope violations compare all observed project files outside internal metadata. Scripted repetitions check repeatability of the harness. A live opt-in driver, usage-based cost, broader coverage and route/context ablations remain future evaluation work.

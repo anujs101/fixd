@@ -31,3 +31,7 @@ Legacy and plugin findings now normalize into execution status and stable diagno
 ## Session budgets, endpoint probes and telemetry
 
 CLI sessions now reserve calls, retries, bytes-based input estimates and requested output capacity before inference. Proposed command actions and file transactions consume session allowances. Adapters use abort signals, and only the transport layer retries. Endpoint health sends a minimal request to the endpoint being checked. Doctor writes local event metadata and prints a summary. Tests cover request deadlines, shared retry exhaustion and independent endpoint routing. The suite passed 195 tests in 17 files and type checking passed.
+
+## Offline evaluation
+
+The separately invoked evaluation uses three checked-in cases and scores the real repair and patcher with independent Node assertions and a path scope snapshot. Two repetitions passed the evaluation assertions. Four of six trials met both structural and semantic criteria. The intentionally bad case produced both partial outcomes. No live provider requests were made by this evaluation.

@@ -43,3 +43,9 @@ Interview question: What should a verifier conclude if a compiler that previousl
 The previous retry layers could multiply requests and the provider adapters lacked deadlines. A session now reserves calls, retries and token estimates before sending requests, and adapters receive abort signals. Health requests address the actual endpoint with a configured model. Local doctor events capture route, request time, attempts, available usage, action approvals and verification. Mocked transport and budget tests establish the contract. Provider conformance and streaming-usage coverage require further testing.
 
 Interview question: How do you distinguish a reserved output budget from provider-reported consumption?
+
+## Offline evaluation
+
+Passing mocked unit tests did not establish semantic correctness. The new fixture runner proves its grader can distinguish a structurally plausible patch from one that preserves expected runtime behavior. It independently checks clean and faulty baselines and compares file scope before and after repair. The scripted corpus validates the harness contract. It does not estimate stochastic model quality.
+
+Interview question: Why include an intentionally bad repair in a grader test?

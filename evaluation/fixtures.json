@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "manifest-name",
+      "cause": "Missing package name",
+      "clean": { "package.json": "{\"name\":\"fixture\"}", "sentinel.txt": "keep" },
+      "fault": { "package.json": "{}" },
+      "allowed": ["package.json"],
+      "read": "package.json",
+      "expected": "fixture",
+      "property": "name",
+      "proposal": "<<<EDIT: package.json>>>\n<<<SEARCH>>>\n{}\n<<<REPLACE>>>\n{\"name\":\"fixture\"}\n<<<END>>>"
+    },
+    {
+      "id": "missing-export",
+      "cause": "Missing export",
+      "clean": { "calc.cjs": "exports.total = 4;\n", "sentinel.txt": "keep" },
+      "fault": { "calc.cjs": "exports.value = 4;\n" },
+      "allowed": ["calc.cjs"],
+      "read": "calc.cjs",
+      "expected": 4,
+      "property": "total",
+      "proposal": "<<<EDIT: calc.cjs>>>\n<<<SEARCH>>>\nexports.value = 4;\n<<<REPLACE>>>\nexports.total = 4;\n<<<END>>>"
+    },
+    {
+      "id": "plausible-but-incorrect",
+      "cause": "Missing export",
+      "clean": { "calc.cjs": "exports.total = 4;\n", "sentinel.txt": "keep" },
+      "fault": { "calc.cjs": "exports.value = 4;\n" },
+      "allowed": ["calc.cjs"],
+      "read": "calc.cjs",
+      "expected": 4,
+      "property": "total",
+      "proposal": "<<<EDIT: calc.cjs>>>\n<<<SEARCH>>>\nexports.value = 4;\n<<<REPLACE>>>\nexports.total = 7;\n<<<END>>>"
+    }
+  ]
+}
