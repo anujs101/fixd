@@ -1,3 +1,4 @@
+import { execaCommandEnvironment } from "../../cli/lib/execution-policy.js";
 // ─── TypeScript Checker Plugin ────────────────────────────────────────────────
 import type { CheckerPlugin, CheckerResult, ParsedError, AggregatedIssue, FixOperation } from "../../cli/lib/checker-types.js";
 import { execa } from "execa";
@@ -81,6 +82,7 @@ async function checkTypesPackageExists(moduleName: string): Promise<boolean> {
   // Network check — npm view with short timeout
   try {
     const { stdout, exitCode } = await execa("npm", ["view", typesName, "version", "--json"], {
+      ...execaCommandEnvironment(),
       timeout: 5_000,
       reject: false,
     });
@@ -292,7 +294,7 @@ async function enrichTs7016Errors(
 async function findTsc(projectPath: string): Promise<string | null> {
   const local = path.join(projectPath, "node_modules", ".bin", "tsc");
   if (fs.existsSync(local)) return local;
-  try { await execa("which", ["tsc"], { timeout: 5000 }); return "tsc"; }
+  try { await execa("which", ["tsc"], { ...execaCommandEnvironment(), timeout: 5000 }); return "tsc"; }
   catch { return null; }
 }
 
@@ -334,6 +336,7 @@ const typescriptChecker: CheckerPlugin = {
     };
     try {
       const { stdout, stderr, exitCode } = await execa(tsc, ["--noEmit"], {
+        ...execaCommandEnvironment(),
         cwd: projectPath, reject: false, timeout: 60_000,
       });
       const parsed = parseTsc(stdout ?? "", stderr ?? "", projectPath);

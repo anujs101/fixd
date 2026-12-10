@@ -33,3 +33,9 @@ export function commandEnvironment(): NodeJS.ProcessEnv {
         TERM: process.env.TERM,
     };
 }
+
+
+/** Execa otherwise merges process.env into an explicit environment. */
+export function execaCommandEnvironment() {
+    return { env: commandEnvironment(), extendEnv: false as const };
+}

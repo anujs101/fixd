@@ -1,3 +1,4 @@
+import { commandEnvironment } from "./execution-policy.js";
 import type { CheckStatus } from "./verification.js";
 /**
  * diagnostics.ts — Stack-aware project diagnostics
@@ -293,7 +294,7 @@ const STACK_CHECKERS: StackChecker[] = [
 
 async function executeCommand(command: string, cwd: string, timeout: number): Promise<{ stdout: string; stderr: string; exitCode: number }> {
     return new Promise(resolve => {
-        exec(command, { cwd, timeout, maxBuffer: 5 * 1024 * 1024 }, (error, stdout, stderr) => {
+        exec(command, { cwd, timeout, env: commandEnvironment(), maxBuffer: 5 * 1024 * 1024 }, (error, stdout, stderr) => {
             resolve({
                 stdout: (stdout ?? "").trim(),
                 stderr: (stderr || error?.message || "").trim(),

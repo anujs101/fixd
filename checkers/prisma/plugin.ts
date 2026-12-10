@@ -1,3 +1,4 @@
+import { execaCommandEnvironment } from "../../cli/lib/execution-policy.js";
 // ─── Prisma Checker ──────────────────────────────────────────────────────────
 import type { CheckerPlugin, CheckerResult } from "../../cli/lib/checker-types.js";
 import { execa } from "execa";
@@ -62,6 +63,7 @@ const prismaChecker: CheckerPlugin = {
     // prisma validate
     try {
       const { stderr, exitCode } = await execa(prismaBin, ["validate"], {
+        ...execaCommandEnvironment(),
         cwd: projectPath, reject: false, timeout: 30_000,
       });
       if (exitCode !== 0 && !stderr?.trim()) failedToRun = true;

@@ -1,3 +1,4 @@
+import { execaCommandEnvironment } from "../../cli/lib/execution-policy.js";
 import { execa, ExecaError } from "execa";
 
 export interface CommandResult {
@@ -48,10 +49,12 @@ export async function executeCommand(
     }
 
     try {
+        const environment = execaCommandEnvironment();
         const result = await execa("sh", ["-c", command], {
+            ...environment,
             cwd,
             timeout: timeoutMs,
-            env: { ...process.env, ...env },
+            env: { ...environment.env, ...env },
             reject: false, // never throw on non-zero exit
             all: true,
         });
