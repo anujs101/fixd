@@ -1,0 +1,371 @@
+{
+  "plan": {
+    "protocolVersion": 1,
+    "estimatedInputBytes": 19222,
+    "matrix": {
+      "version": 1,
+      "repetitions": 1,
+      "budgets": {
+        "requests": 30,
+        "inputBytes": 20000,
+        "outputTokens": 2880,
+        "elapsedMs": 180000
+      },
+      "variants": [
+        {
+          "id": "single-full",
+          "routing": "single",
+          "context": [
+            "graph",
+            "docs",
+            "memory"
+          ]
+        },
+        {
+          "id": "routed-full",
+          "routing": "task",
+          "context": [
+            "graph",
+            "docs",
+            "memory"
+          ]
+        },
+        {
+          "id": "routed-no-docs",
+          "routing": "task",
+          "context": [
+            "graph",
+            "memory"
+          ]
+        },
+        {
+          "id": "routed-no-memory",
+          "routing": "task",
+          "context": [
+            "graph",
+            "docs"
+          ]
+        },
+        {
+          "id": "routed-no-graph",
+          "routing": "task",
+          "context": [
+            "docs",
+            "memory"
+          ]
+        }
+      ],
+      "singleRoute": {
+        "endpoint": "groq",
+        "model": "openai/gpt-oss-120b"
+      },
+      "taskRoutes": {
+        "classify": {
+          "endpoint": "groq",
+          "model": "openai/gpt-oss-20b"
+        },
+        "diagnose": {
+          "endpoint": "groq",
+          "model": "openai/gpt-oss-120b"
+        }
+      }
+    },
+    "routes": {
+      "single": {
+        "endpoint": "groq",
+        "compatibility": "openai",
+        "model": "openai/gpt-oss-120b",
+        "destinationFingerprint": "004f81b1d7e5395f52775370fd32f8d7b7c70195b75b8f3fd333de2c64730935"
+      },
+      "classify": {
+        "endpoint": "groq",
+        "compatibility": "openai",
+        "model": "openai/gpt-oss-20b",
+        "destinationFingerprint": "004f81b1d7e5395f52775370fd32f8d7b7c70195b75b8f3fd333de2c64730935"
+      },
+      "diagnose": {
+        "endpoint": "groq",
+        "compatibility": "openai",
+        "model": "openai/gpt-oss-120b",
+        "destinationFingerprint": "004f81b1d7e5395f52775370fd32f8d7b7c70195b75b8f3fd333de2c64730935"
+      }
+    },
+    "fixtureVersion": 1,
+    "fixtureHash": "bf5aefa5bbf20ac41284e618be062c6b97033689cb91df23714116692d5b92a8",
+    "trials": 15,
+    "ceiling": {
+      "requests": 30,
+      "outputTokens": 2880
+    }
+  },
+  "approval": "e1aa90259328c50cf3b1c6289c0c92e9190e965151380a6d305a1c78e72aab43",
+  "runtime": "v24.6.0",
+  "requests": 15,
+  "reservedBytes": 9181,
+  "outputReserved": 960,
+  "aggregates": [
+    {
+      "variant": "single-full",
+      "planned": 3,
+      "scored": 0,
+      "verified": 0,
+      "diagnosisCorrect": 0,
+      "verifiedPerPlanned": 0,
+      "verifiedPerScored": null,
+      "diagnosisAccuracy": null,
+      "meanScoredDurationMs": null,
+      "measuredInput": {
+        "observations": 0,
+        "total": null
+      },
+      "measuredOutput": {
+        "observations": 0,
+        "total": null
+      },
+      "cachedInput": {
+        "observations": 0,
+        "total": null
+      },
+      "requestErrors": 3,
+      "budgetExhausted": 0
+    },
+    {
+      "variant": "routed-full",
+      "planned": 3,
+      "scored": 0,
+      "verified": 0,
+      "diagnosisCorrect": 0,
+      "verifiedPerPlanned": 0,
+      "verifiedPerScored": null,
+      "diagnosisAccuracy": null,
+      "meanScoredDurationMs": null,
+      "measuredInput": {
+        "observations": 0,
+        "total": null
+      },
+      "measuredOutput": {
+        "observations": 0,
+        "total": null
+      },
+      "cachedInput": {
+        "observations": 0,
+        "total": null
+      },
+      "requestErrors": 3,
+      "budgetExhausted": 0
+    },
+    {
+      "variant": "routed-no-docs",
+      "planned": 3,
+      "scored": 0,
+      "verified": 0,
+      "diagnosisCorrect": 0,
+      "verifiedPerPlanned": 0,
+      "verifiedPerScored": null,
+      "diagnosisAccuracy": null,
+      "meanScoredDurationMs": null,
+      "measuredInput": {
+        "observations": 0,
+        "total": null
+      },
+      "measuredOutput": {
+        "observations": 0,
+        "total": null
+      },
+      "cachedInput": {
+        "observations": 0,
+        "total": null
+      },
+      "requestErrors": 3,
+      "budgetExhausted": 0
+    },
+    {
+      "variant": "routed-no-memory",
+      "planned": 3,
+      "scored": 0,
+      "verified": 0,
+      "diagnosisCorrect": 0,
+      "verifiedPerPlanned": 0,
+      "verifiedPerScored": null,
+      "diagnosisAccuracy": null,
+      "meanScoredDurationMs": null,
+      "measuredInput": {
+        "observations": 0,
+        "total": null
+      },
+      "measuredOutput": {
+        "observations": 0,
+        "total": null
+      },
+      "cachedInput": {
+        "observations": 0,
+        "total": null
+      },
+      "requestErrors": 3,
+      "budgetExhausted": 0
+    },
+    {
+      "variant": "routed-no-graph",
+      "planned": 3,
+      "scored": 0,
+      "verified": 0,
+      "diagnosisCorrect": 0,
+      "verifiedPerPlanned": 0,
+      "verifiedPerScored": null,
+      "diagnosisAccuracy": null,
+      "meanScoredDurationMs": null,
+      "measuredInput": {
+        "observations": 0,
+        "total": null
+      },
+      "measuredOutput": {
+        "observations": 0,
+        "total": null
+      },
+      "cachedInput": {
+        "observations": 0,
+        "total": null
+      },
+      "requestErrors": 3,
+      "budgetExhausted": 0
+    }
+  ],
+  "rows": [
+    {
+      "task": "test-runner-mode",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 43
+    },
+    {
+      "task": "test-runner-mode",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 1
+    },
+    {
+      "task": "test-runner-mode",
+      "variant": "routed-no-docs",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 1
+    },
+    {
+      "task": "test-runner-mode",
+      "variant": "routed-no-memory",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 1
+    },
+    {
+      "task": "test-runner-mode",
+      "variant": "routed-no-graph",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 1
+    },
+    {
+      "task": "manifest-output",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 1
+    },
+    {
+      "task": "manifest-output",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 1
+    },
+    {
+      "task": "manifest-output",
+      "variant": "routed-no-docs",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 1
+    },
+    {
+      "task": "manifest-output",
+      "variant": "routed-no-memory",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 1
+    },
+    {
+      "task": "manifest-output",
+      "variant": "routed-no-graph",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 1
+    },
+    {
+      "task": "event-encoding",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 1
+    },
+    {
+      "task": "event-encoding",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 1
+    },
+    {
+      "task": "event-encoding",
+      "variant": "routed-no-docs",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 1
+    },
+    {
+      "task": "event-encoding",
+      "variant": "routed-no-memory",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 1
+    },
+    {
+      "task": "event-encoding",
+      "variant": "routed-no-graph",
+      "repeat": 0,
+      "diagnosis": null,
+      "outcome": "request-error",
+      "usage": [],
+      "durationMs": 1
+    }
+  ],
+  "note": "Transport cause was not captured. No trial was scored; excluded from quality comparisons."
+}

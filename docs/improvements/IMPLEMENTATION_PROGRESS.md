@@ -55,3 +55,7 @@ The first staged-only checkout exposed two extra arguments in the committed doct
 ## Project checks and live experiment opt-in
 
 Added project-scoped semantic verification and a live evaluator with offline manifest preview, explicit plan-hash consent, fixed synthetic cases, literal configuration grading, provider deadline and request/token reservations. Tests exercise actual local semantic commands and mocked evaluation transport. The first semantic integration run exposed that the chat test used a nonexistent working directory, so its no-manifest setup now mocks the semantic provider explicitly while separate tests use actual temporary roots. The full suite, CLI type checking and the original offline evaluation passed after correction. Live inference remains pending user approval.
+
+## Challenge corpus after the DeepSeek pilot
+
+Archived the credential-free DeepSeek baseline and the unscored Groq transport result. Added ten challenge cases with versioned evidence, fixed candidate changes and independent behavior checks. Challenge plans can select a fixture subset while preserving the original pilot as their default. The grader now records resolved and regressed behavior for challenge trials. Tests enumerate candidate outcomes, check evidence omission, verify matrix scoring with scripted responses, and compile and execute the ordered export fixture. The default suite passed 214 tests in 22 files. CLI type checking and the original offline evaluation passed. No paid inference was run for challenge v2.

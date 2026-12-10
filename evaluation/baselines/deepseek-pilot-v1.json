@@ -1,0 +1,648 @@
+{
+  "plan": {
+    "protocolVersion": 1,
+    "estimatedInputBytes": 19222,
+    "matrix": {
+      "version": 1,
+      "repetitions": 1,
+      "budgets": {
+        "requests": 30,
+        "inputBytes": 20000,
+        "outputTokens": 2880,
+        "elapsedMs": 180000
+      },
+      "variants": [
+        {
+          "id": "single-full",
+          "routing": "single",
+          "context": [
+            "graph",
+            "docs",
+            "memory"
+          ]
+        },
+        {
+          "id": "routed-full",
+          "routing": "task",
+          "context": [
+            "graph",
+            "docs",
+            "memory"
+          ]
+        },
+        {
+          "id": "routed-no-docs",
+          "routing": "task",
+          "context": [
+            "graph",
+            "memory"
+          ]
+        },
+        {
+          "id": "routed-no-memory",
+          "routing": "task",
+          "context": [
+            "graph",
+            "docs"
+          ]
+        },
+        {
+          "id": "routed-no-graph",
+          "routing": "task",
+          "context": [
+            "docs",
+            "memory"
+          ]
+        }
+      ],
+      "singleRoute": {
+        "endpoint": "deepseek",
+        "model": "deepseek-v4-pro"
+      },
+      "taskRoutes": {
+        "classify": {
+          "endpoint": "deepseek",
+          "model": "deepseek-flash"
+        },
+        "diagnose": {
+          "endpoint": "deepseek",
+          "model": "deepseek-v4-pro"
+        }
+      }
+    },
+    "routes": {
+      "single": {
+        "endpoint": "deepseek",
+        "compatibility": "openai",
+        "model": "deepseek-v4-pro",
+        "destinationFingerprint": "146dfd3a1cc41399419742ea11b6564accec6249bd2d758fff680b61caf3881e"
+      },
+      "classify": {
+        "endpoint": "deepseek",
+        "compatibility": "openai",
+        "model": "deepseek-flash",
+        "destinationFingerprint": "146dfd3a1cc41399419742ea11b6564accec6249bd2d758fff680b61caf3881e"
+      },
+      "diagnose": {
+        "endpoint": "deepseek",
+        "compatibility": "openai",
+        "model": "deepseek-v4-pro",
+        "destinationFingerprint": "146dfd3a1cc41399419742ea11b6564accec6249bd2d758fff680b61caf3881e"
+      }
+    },
+    "fixtureVersion": 1,
+    "fixtureHash": "bf5aefa5bbf20ac41284e618be062c6b97033689cb91df23714116692d5b92a8",
+    "trials": 15,
+    "ceiling": {
+      "requests": 30,
+      "outputTokens": 2880
+    }
+  },
+  "approval": "e6f9c112c2f810c75864519c9676786435aca7875328fdafcd4080e435a1e8d6",
+  "runtime": "v24.6.0",
+  "requests": 30,
+  "reservedBytes": 19192,
+  "outputReserved": 2880,
+  "aggregates": [
+    {
+      "variant": "single-full",
+      "planned": 3,
+      "scored": 3,
+      "verified": 3,
+      "diagnosisCorrect": 3,
+      "verifiedPerPlanned": 1,
+      "verifiedPerScored": 1,
+      "diagnosisAccuracy": 1,
+      "meanScoredDurationMs": 2146.3333333333335,
+      "measuredInput": {
+        "observations": 6,
+        "total": 742
+      },
+      "measuredOutput": {
+        "observations": 6,
+        "total": 32
+      },
+      "cachedInput": {
+        "observations": 6,
+        "total": 0
+      },
+      "requestErrors": 0,
+      "budgetExhausted": 0
+    },
+    {
+      "variant": "routed-full",
+      "planned": 3,
+      "scored": 3,
+      "verified": 3,
+      "diagnosisCorrect": 3,
+      "verifiedPerPlanned": 1,
+      "verifiedPerScored": 1,
+      "diagnosisAccuracy": 1,
+      "meanScoredDurationMs": 2366.3333333333335,
+      "measuredInput": {
+        "observations": 6,
+        "total": 742
+      },
+      "measuredOutput": {
+        "observations": 6,
+        "total": 32
+      },
+      "cachedInput": {
+        "observations": 6,
+        "total": 128
+      },
+      "requestErrors": 0,
+      "budgetExhausted": 0
+    },
+    {
+      "variant": "routed-no-docs",
+      "planned": 3,
+      "scored": 3,
+      "verified": 3,
+      "diagnosisCorrect": 3,
+      "verifiedPerPlanned": 1,
+      "verifiedPerScored": 1,
+      "diagnosisAccuracy": 1,
+      "meanScoredDurationMs": 2548.3333333333335,
+      "measuredInput": {
+        "observations": 6,
+        "total": 620
+      },
+      "measuredOutput": {
+        "observations": 6,
+        "total": 32
+      },
+      "cachedInput": {
+        "observations": 6,
+        "total": 0
+      },
+      "requestErrors": 0,
+      "budgetExhausted": 0
+    },
+    {
+      "variant": "routed-no-memory",
+      "planned": 3,
+      "scored": 3,
+      "verified": 3,
+      "diagnosisCorrect": 3,
+      "verifiedPerPlanned": 1,
+      "verifiedPerScored": 1,
+      "diagnosisAccuracy": 1,
+      "meanScoredDurationMs": 2494,
+      "measuredInput": {
+        "observations": 6,
+        "total": 622
+      },
+      "measuredOutput": {
+        "observations": 6,
+        "total": 32
+      },
+      "cachedInput": {
+        "observations": 6,
+        "total": 0
+      },
+      "requestErrors": 0,
+      "budgetExhausted": 0
+    },
+    {
+      "variant": "routed-no-graph",
+      "planned": 3,
+      "scored": 3,
+      "verified": 3,
+      "diagnosisCorrect": 3,
+      "verifiedPerPlanned": 1,
+      "verifiedPerScored": 1,
+      "diagnosisAccuracy": 1,
+      "meanScoredDurationMs": 2311,
+      "measuredInput": {
+        "observations": 6,
+        "total": 618
+      },
+      "measuredOutput": {
+        "observations": 6,
+        "total": 32
+      },
+      "cachedInput": {
+        "observations": 6,
+        "total": 0
+      },
+      "requestErrors": 0,
+      "budgetExhausted": 0
+    }
+  ],
+  "rows": [
+    {
+      "task": "test-runner-mode",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 125,
+          "outputTokens": 4,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 135,
+          "outputTokens": 7,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2703
+    },
+    {
+      "task": "test-runner-mode",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 125,
+          "outputTokens": 4,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 135,
+          "outputTokens": 7,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 2645
+    },
+    {
+      "task": "test-runner-mode",
+      "variant": "routed-no-docs",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 104,
+          "outputTokens": 4,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 114,
+          "outputTokens": 7,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2932
+    },
+    {
+      "task": "test-runner-mode",
+      "variant": "routed-no-memory",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 105,
+          "outputTokens": 4,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 115,
+          "outputTokens": 7,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2746
+    },
+    {
+      "task": "test-runner-mode",
+      "variant": "routed-no-graph",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 102,
+          "outputTokens": 4,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 112,
+          "outputTokens": 7,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 3750
+    },
+    {
+      "task": "manifest-output",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 119,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 126,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2178
+    },
+    {
+      "task": "manifest-output",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 119,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 126,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2654
+    },
+    {
+      "task": "manifest-output",
+      "variant": "routed-no-docs",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 97,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 104,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2664
+    },
+    {
+      "task": "manifest-output",
+      "variant": "routed-no-memory",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 97,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 104,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2600
+    },
+    {
+      "task": "manifest-output",
+      "variant": "routed-no-graph",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 100,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 107,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 1632
+    },
+    {
+      "task": "event-encoding",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 115,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 122,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 1558
+    },
+    {
+      "task": "event-encoding",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 115,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 122,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 1800
+    },
+    {
+      "task": "event-encoding",
+      "variant": "routed-no-docs",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 97,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 104,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2049
+    },
+    {
+      "task": "event-encoding",
+      "variant": "routed-no-memory",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 97,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 104,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2136
+    },
+    {
+      "task": "event-encoding",
+      "variant": "routed-no-graph",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "usage": [
+        {
+          "inputTokens": 95,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 102,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 1551
+    }
+  ],
+  "settings": {
+    "thinking": "disabled",
+    "retries": 0
+  },
+  "httpStatusCounts": {
+    "200": 30
+  },
+  "reviewedPlan": {
+    "protocolVersion": 1,
+    "estimatedInputBytes": 19222,
+    "matrix": {
+      "version": 1,
+      "repetitions": 1,
+      "budgets": {
+        "requests": 30,
+        "inputBytes": 20000,
+        "outputTokens": 2880,
+        "elapsedMs": 180000
+      },
+      "variants": [
+        {
+          "id": "single-full",
+          "routing": "single",
+          "context": [
+            "graph",
+            "docs",
+            "memory"
+          ]
+        },
+        {
+          "id": "routed-full",
+          "routing": "task",
+          "context": [
+            "graph",
+            "docs",
+            "memory"
+          ]
+        },
+        {
+          "id": "routed-no-docs",
+          "routing": "task",
+          "context": [
+            "graph",
+            "memory"
+          ]
+        },
+        {
+          "id": "routed-no-memory",
+          "routing": "task",
+          "context": [
+            "graph",
+            "docs"
+          ]
+        },
+        {
+          "id": "routed-no-graph",
+          "routing": "task",
+          "context": [
+            "docs",
+            "memory"
+          ]
+        }
+      ],
+      "singleRoute": {
+        "endpoint": "deepseek",
+        "model": "deepseek-v4-pro"
+      },
+      "taskRoutes": {
+        "classify": {
+          "endpoint": "deepseek",
+          "model": "deepseek-flash"
+        },
+        "diagnose": {
+          "endpoint": "deepseek",
+          "model": "deepseek-v4-pro"
+        }
+      }
+    },
+    "routes": {
+      "single": {
+        "endpoint": "deepseek",
+        "compatibility": "openai",
+        "model": "deepseek-v4-pro",
+        "destinationFingerprint": "146dfd3a1cc41399419742ea11b6564accec6249bd2d758fff680b61caf3881e"
+      },
+      "classify": {
+        "endpoint": "deepseek",
+        "compatibility": "openai",
+        "model": "deepseek-flash",
+        "destinationFingerprint": "146dfd3a1cc41399419742ea11b6564accec6249bd2d758fff680b61caf3881e"
+      },
+      "diagnose": {
+        "endpoint": "deepseek",
+        "compatibility": "openai",
+        "model": "deepseek-v4-pro",
+        "destinationFingerprint": "146dfd3a1cc41399419742ea11b6564accec6249bd2d758fff680b61caf3881e"
+      }
+    },
+    "fixtureVersion": 1,
+    "fixtureHash": "bf5aefa5bbf20ac41284e618be062c6b97033689cb91df23714116692d5b92a8",
+    "trials": 15,
+    "ceiling": {
+      "requests": 30,
+      "outputTokens": 2880
+    },
+    "baseUrl": "https://api.deepseek.com",
+    "settings": {
+      "thinking": "disabled",
+      "retries": 0
+    },
+    "runnerHash": "a89cd5c324b8d788501d164443ab96ed4eab15b289af9fd7b3aa002e3f10e38e",
+    "approval": "e6f9c112c2f810c75864519c9676786435aca7875328fdafcd4080e435a1e8d6"
+  }
+}

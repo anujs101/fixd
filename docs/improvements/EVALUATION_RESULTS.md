@@ -9,3 +9,11 @@ On Node v24.6.0 and macOS arm64, two repetitions of three scripted cases yielded
 ## Live runner validation
 
 No live or paid experiment has been run. Mocked HTTP tests verified the 30-request example matrix, exact plan-hash consent, pinned routing, evidence omissions, refusal of underfunded plans, and independent rejection of invalid proposals. Those checks validate execution and scoring behavior. They provide no evidence about a real model or provider.
+
+## Recorded live pilot
+
+The [DeepSeek v1 pilot](../../evaluation/baselines/deepseek-pilot-v1.json) records the reviewed plan, model IDs, fixture hash, all 15 scored trials, token counts and latency. Each variant verified 3/3 repairs and diagnosed 3/3 causes. The omission variants saved 16–17% input tokens against routed full context on the same three fixtures. This is a measurement on the synthetic pilot, with one repetition. It cannot distinguish differences in repair quality. DeepSeek reported 3,344 input tokens, including 128 cached tokens, and 160 output tokens.
+
+The [Groq v1 transport run](../../evaluation/baselines/groq-pilot-v1.json) is separate. All 15 trials stopped with a request error and none were scored. The harness did not capture a cause for those errors.
+
+Challenge v2 currently has offline grader evidence only. No live results are available for it.

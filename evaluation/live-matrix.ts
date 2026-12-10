@@ -5,6 +5,7 @@ import { evaluationCompletion } from "../cli/lib/llm.js";
 import { contextBytes } from "../cli/lib/context-budget.js";
 import type { Message } from "../cli/lib/llm.js";
 import { BudgetExceeded, withSessionBudget } from "../cli/lib/session-budget.js";
+import { challenges, challengeVersion, gradeChallenge, type Challenge } from "./challenge-fixtures.js";
 import fixtures from "./live-fixtures.json" with { type: "json" };
 
 type Route = { endpoint: string; model: string };
@@ -12,12 +13,12 @@ type Target = { endpoint: Endpoint; model: string };
 type Context = "graph" | "docs" | "memory";
 type Variant = { id: string; routing: "single" | "task"; context: Context[] };
 type Limits = { requests: number; inputBytes: number; outputTokens: number; elapsedMs: number };
-type Matrix = { version: 1; repetitions: number; budgets: Limits; variants: Variant[];
+type Matrix = { version: 1; suite?: "challenge-v2"; tasks?: string[]; repetitions: number; budgets: Limits; variants: Variant[];
     taskRoutes: Record<"classify" | "diagnose", Route>; singleRoute: Route };
 type Completion = typeof evaluationCompletion;
 type Usage = Pick<Awaited<ReturnType<Completion>>, "inputTokens" | "outputTokens" | "cachedTokens">;
-type Trial = { task: string; variant: string; repeat: number; diagnosis: boolean | null;
-    outcome: string; usage: Usage[]; durationMs: number };
+type Trial = { task: string; focus?: Challenge["focus"]; variant: string; repeat: number; diagnosis: boolean | null;
+    outcome: string; resolved?: string[]; regressed?: string[]; usage: Usage[]; durationMs: number };
 const CLASSIFY_MAX = 64;
 const DIAGNOSE_MAX = 128;
 const sha = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -39,6 +40,16 @@ export function prepareMatrix(raw: unknown, config: FixdConfig) {
         !Array.isArray(input.variants) || input.variants.length < 2 || input.variants.length > 8 || !input.taskRoutes)
         throw new Error("Invalid matrix: specify repetitions, budgets, two to eight variants, and routes");
 
+    if (input.suite !== undefined && input.suite !== "challenge-v2") throw new Error("Unknown fixture suite");
+    if (input.tasks !== undefined && (input.suite !== "challenge-v2" || !Array.isArray(input.tasks) ||
+        input.tasks.length < 1 || new Set(input.tasks).size !== input.tasks.length ||
+        input.tasks.some(id => !challenges.some(task => task.id === id)))) {
+        throw new Error("Task selection requires distinct challenge-v2 fixture IDs");
+    }
+    const selected: Task[] = input.suite === "challenge-v2"
+        ? challenges.filter(task => input.tasks === undefined || input.tasks.includes(task.id))
+        : fixtures.tasks;
+
     const ids = new Set<string>();
     const variants = input.variants.map(v => {
         if (!v || !/^[a-z0-9-]{1,40}$/.test(v.id) || ids.has(v.id) ||
@@ -49,7 +60,8 @@ export function prepareMatrix(raw: unknown, config: FixdConfig) {
         return { id: v.id, routing: v.routing, context: [...v.context] };
     });
     const matrix: Matrix = {
-        version: 1, repetitions: input.repetitions!, budgets: { requests: input.budgets.requests, inputBytes: input.budgets.inputBytes,
+        version: 1, ...(input.suite ? { suite: input.suite } : {}),
+        ...(input.tasks ? { tasks: selected.map(task => task.id) } : {}), repetitions: input.repetitions!, budgets: { requests: input.budgets.requests, inputBytes: input.budgets.inputBytes,
             outputTokens: input.budgets.outputTokens, elapsedMs: input.budgets.elapsedMs }, variants,
         singleRoute: parseRoute(input.singleRoute),
         taskRoutes: { classify: parseRoute(input.taskRoutes.classify), diagnose: parseRoute(input.taskRoutes.diagnose) },
@@ -68,35 +80,53 @@ export function prepareMatrix(raw: unknown, config: FixdConfig) {
         endpoint: route.endpoint.name, compatibility: route.endpoint.compatibility, model: route.model,
         destinationFingerprint: sha(route.endpoint.baseUrl),
     }]));
-    const trials = fixtures.tasks.length * matrix.variants.length * matrix.repetitions;
+    const trials = selected.length * matrix.variants.length * matrix.repetitions;
     const ceiling = { requests: trials * 2, outputTokens: trials * (CLASSIFY_MAX + DIAGNOSE_MAX) };
     if (ceiling.requests > matrix.budgets.requests || ceiling.outputTokens > matrix.budgets.outputTokens)
         throw new Error("Request or output budget cannot cover this matrix without biasing later variants");
     const estimatedInputBytes = matrix.repetitions * variants.reduce((sum, variant) => sum +
-        fixtures.tasks.reduce((subtotal, task) => {
-            const messages = prompts(task, variant, "MANIFEST_FORMAT");
+        selected.reduce((subtotal, task) => {
+            const longestCode = isChallenge(task)
+                ? [...task.diagnoses, "UNKNOWN"].sort((a, b) => b.length - a.length)[0] : "MANIFEST_FORMAT";
+            const messages = prompts(task, variant, longestCode);
             return subtotal + contextBytes(messages.classify) + contextBytes(messages.diagnose);
         }, 0), 0);
     if (estimatedInputBytes > matrix.budgets.inputBytes) throw new Error("Input budget cannot cover the estimated matrix");
-    const publicPlan = { protocolVersion: 1, estimatedInputBytes, matrix, routes: publicRoutes, fixtureVersion: fixtures.version, fixtureHash: sha(fixtures), trials, ceiling };
-    return { matrix, routes, publicPlan, approval: sha(publicPlan) };
+    const fixturePin = input.suite === "challenge-v2"
+        ? { fixtureVersion: challengeVersion, fixtureHash: sha(selected.map(task => {
+            if (!isChallenge(task)) throw new Error("Invalid challenge selection");
+            return { ...task, check: task.check.toString() };
+        })), fixtureIds: selected.map(task => task.id) }
+        : { fixtureVersion: fixtures.version, fixtureHash: sha(fixtures) };
+    const publicPlan = { protocolVersion: 1, estimatedInputBytes, matrix, routes: publicRoutes, ...fixturePin, trials, ceiling };
+    return { matrix, routes, publicPlan, tasks: selected, approval: sha(publicPlan) };
 }
 
 type Prepared = ReturnType<typeof prepareMatrix>;
-type Task = typeof fixtures.tasks[number];
+type PilotTask = typeof fixtures.tasks[number];
+type Task = PilotTask | Challenge;
+const pilotCodes = ["ASYNC_MODE", "MANIFEST_FORMAT", "EVENT_ENCODING"];
+const isChallenge = (t: Task): t is Challenge => "candidates" in t;
+const codes = (t: Task) => isChallenge(t) ? t.diagnoses : pilotCodes;
 
 function evidenceFor(task: Task, variant: Variant) {
-    return variant.context.map(source => `[${source}, pinned fixture v${fixtures.version}] ${task.evidence[source]}`).join("\n");
+    return variant.context.map(source => `[${source}, pinned fixture v${isChallenge(task) ? challengeVersion : fixtures.version}] ${task.evidence[source]}`).join("\n");
 }
-function prompts(task: Task, variant: Variant, code = "UNKNOWN") {
+export function prompts(task: Task, variant: Variant, code = "UNKNOWN") {
     const shared = `Symptom: ${task.symptom}\nCurrent config: ${JSON.stringify(task.faulty)}\n${evidenceFor(task, variant)}`;
-    const classify: Message[] = [{ role: "user", content: shared + "\nReply with exactly one code: ASYNC_MODE, MANIFEST_FORMAT, EVENT_ENCODING, UNKNOWN." }];
+    const classify: Message[] = [{ role: "user", content: shared + `\nReply with exactly one code: ${codes(task).join(", ")}, UNKNOWN.` }];
+    if (isChallenge(task)) {
+        return { classify, diagnose: [{ role: "user", content: shared +
+            `\nTentative diagnosis: ${code}\nSelect the smallest candidate that fixes the symptom and preserves existing behavior.` +
+            `\nCandidate config changes: ${JSON.stringify(task.candidates)}\nReply only with {"choice":"ID"}.` }] as Message[] };
+    }
     const diagnose: Message[] = [{ role: "user", content: shared +
         `\nTentative diagnosis: ${code}\nChoose one value for ${task.key}: ${task.options.join(", ")}. Reply with only {"value":"selected value"}.` }];
     return { classify, diagnose };
 }
 
-export function grade(task: Task, code: string, text: string) {
+export function grade(task: Task, code: string, text: string): Pick<Trial, "diagnosis" | "outcome" | "resolved" | "regressed"> {
+    if (isChallenge(task)) return gradeChallenge(task, code, text);
     let payload: unknown;
     try { payload = JSON.parse(text.trim()); } catch { return { diagnosis: code === task.code, outcome: "invalid-proposal" }; }
     const p = payload as { value?: string } | null;
@@ -124,18 +154,18 @@ export async function runMatrix(plan: Prepared, consent: string, complete: Compl
     };
     await withSessionBudget(async () => {
         for (let repeat = 0; repeat < plan.matrix.repetitions; repeat++) {
-            for (const task of fixtures.tasks) {
+            for (const task of plan.tasks) {
                 for (let offset = 0; offset < plan.matrix.variants.length; offset++) {
                     const variant = plan.matrix.variants[(offset + repeat) % plan.matrix.variants.length];
                     const begin = performance.now();
                     const usage: Usage[] = [];
-                    let result: { diagnosis: boolean | null; outcome: string };
+                    let result: Pick<Trial, "diagnosis" | "outcome" | "resolved" | "regressed">;
                     try {
                         const first = await request(prompts(task, variant).classify, "classify",
                             variant.routing === "single" ? plan.routes.single : plan.routes.classify, CLASSIFY_MAX);
                         const { text: firstText, ...firstUsage } = first;
                         usage.push(firstUsage);
-                        const code = ["ASYNC_MODE", "MANIFEST_FORMAT", "EVENT_ENCODING"].includes(firstText.trim()) ? firstText.trim() : "UNKNOWN";
+                        const code = codes(task).includes(firstText.trim()) ? firstText.trim() : "UNKNOWN";
                         const second = await request(prompts(task, variant, code).diagnose, "diagnose",
                             variant.routing === "single" ? plan.routes.single : plan.routes.diagnose, DIAGNOSE_MAX);
                         const { text, ...secondUsage } = second;
@@ -144,7 +174,7 @@ export async function runMatrix(plan: Prepared, consent: string, complete: Compl
                     } catch (error) {
                         result = { diagnosis: null, outcome: (error instanceof BudgetExceeded || (error as Error).message === "evaluation-budget-exhausted") ? "budget-exhausted" : "request-error" };
                     }
-                    rows.push({ task: task.id, variant: variant.id, repeat, ...result, usage, durationMs: Math.round(performance.now() - begin) });
+                    rows.push({ task: task.id, ...(isChallenge(task) ? { focus: task.focus } : {}), variant: variant.id, repeat, ...result, usage, durationMs: Math.round(performance.now() - begin) });
                 }
             }
         }
@@ -162,6 +192,10 @@ export async function runMatrix(plan: Prepared, consent: string, complete: Compl
         };
         return { variant: id, planned: group.length, scored: scored.length, verified, diagnosisCorrect,
             verifiedPerPlanned: verified / group.length, verifiedPerScored: scored.length ? verified / scored.length : null,
+            ...(plan.matrix.suite === "challenge-v2" ? {
+                regressions: scored.filter(r => r.outcome === "regression").length,
+                partialRepairs: scored.filter(r => r.outcome === "partial").length,
+            } : {}),
             diagnosisAccuracy: scored.length ? diagnosisCorrect / scored.length : null,
             meanScoredDurationMs: scored.length ? scored.reduce((sum, row) => sum + row.durationMs, 0) / scored.length : null,
             measuredInput: measurements("inputTokens"), measuredOutput: measurements("outputTokens"), cachedInput: measurements("cachedTokens"),
