@@ -8,7 +8,7 @@ On Node v24.6.0 and macOS arm64, two repetitions of three scripted cases yielded
 
 ## Live runner validation
 
-No live or paid experiment has been run. Mocked HTTP tests verified the 30-request example matrix, exact plan-hash consent, pinned routing, evidence omissions, refusal of underfunded plans, and independent rejection of invalid proposals. Those checks validate execution and scoring behavior. They provide no evidence about a real model or provider.
+Before the recorded live runs below, mocked HTTP tests verified the 30-request example matrix, exact plan-hash consent, pinned routing, evidence omissions, refusal of underfunded plans, and independent rejection of invalid proposals. Those checks validate execution and scoring behavior. They provide no evidence about a real model or provider.
 
 ## Recorded live pilot
 
@@ -16,4 +16,8 @@ The [DeepSeek v1 pilot](../../evaluation/baselines/deepseek-pilot-v1.json) recor
 
 The [Groq v1 transport run](../../evaluation/baselines/groq-pilot-v1.json) is separate. All 15 trials stopped with a request error and none were scored. The harness did not capture a cause for those errors.
 
-Challenge v2 currently has offline grader evidence only. No live results are available for it.
+## DeepSeek challenge v2 routing
+
+The [routing archive](../../evaluation/baselines/deepseek-routing-v2.json) includes the reviewed plan, 40 scored trials and paired latency summary. Pro only and Flash → Pro each verified 20/20 repairs with zero regressions. Classification accuracy was 16/20 for Pro only and 20/20 for Flash → Pro. Flash → Pro took 1.639 s per trial on average versus 2.334 s for Pro only. It was faster in all 20 matched pairs, with a median paired saving of 708 ms. Provider usage was 6,520 input and 214 output tokens for Pro only, and 6,530 input and 222 output tokens for Flash → Pro. All 80 requests returned HTTP 200.
+
+Both routes reached the repair ceiling. This run therefore supports a latency comparison on the challenge suite and does not distinguish repair quality. Context ablations require a separate run with routing held fixed.
