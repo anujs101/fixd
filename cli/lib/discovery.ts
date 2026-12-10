@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import type { KnownStack, StackSignal } from "./checker-types.js";
+import { declaredDependencies, dependencyTargets, toolsInScript, type PackageManifest } from "./package-tools.js";
 
 // ─── Signal detectors ────────────────────────────────────────────────────────
 
@@ -60,12 +61,11 @@ function detectPackageJson(projectPath: string): StackSignal[] {
   const pkgPath = path.join(projectPath, "package.json");
   if (!fs.existsSync(pkgPath)) return signals;
 
-  let pkg: any;
+  let pkg: PackageManifest | null;
   try { pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")); }
   catch { return signals; }
 
-  const allDeps = { ...pkg.dependencies, ...pkg.devDependencies };
-  const scripts = Object.keys(pkg.scripts ?? {});
+  const allDeps = dependencyTargets(declaredDependencies(pkg));
 
   const depMap: Record<string, string> = {
     "typescript": "TypeScript",
@@ -102,18 +102,16 @@ function detectPackageJson(projectPath: string): StackSignal[] {
   };
 
   for (const [dep, tech] of Object.entries(depMap)) {
-    if (allDeps[dep]) {
-      signals.push({ technology: tech, confidence: 0.9, evidence: [`"${dep}" in package.json`] });
+    if (allDeps.has(dep)) {
+      signals.push({ technology: tech, confidence: 0.9, evidence: [`package.json dependency resolves to "${dep}"`] });
     }
   }
 
   // Script-based detection
-  for (const script of scripts) {
-    if (script.includes("prisma")) {
-      signals.push({ technology: "Prisma", confidence: 0.7, evidence: [`"${script}" script uses prisma`] });
-    }
-    if (script.includes("vite")) {
-      signals.push({ technology: "Vite", confidence: 0.7, evidence: [`"${script}" script uses vite`] });
+  for (const [name, script] of Object.entries(pkg?.scripts ?? {})) {
+    if (typeof script !== "string") continue;
+    for (const tool of toolsInScript(script)) {
+      signals.push({ technology: depMap[tool], confidence: 0.7, evidence: [`"${name}" script uses ${tool}`] });
     }
   }
 

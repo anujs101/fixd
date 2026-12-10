@@ -142,3 +142,39 @@ test.each([
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("TypeScript requests root @types packages for subpaths and skips local and aliased imports", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "fixd-typescript-package-ids-"));
+    try {
+        const binDir = path.join(root, "node_modules", ".bin");
+        await mkdir(binDir, { recursive: true });
+        vi.stubEnv("PATH", binDir);
+        await writeFile(path.join(root, "package.json"), JSON.stringify({ dependencies: {
+            renamed: "npm:@fixture/tool@^1", "@fixture/workspace": "workspace:*",
+        } }));
+        await writeFile(path.join(root, "tsconfig.json"), '{"compilerOptions":{"strict":true}}');
+        await writeFile(path.join(binDir, "tsc"), `#!/bin/sh
+/bin/cat <<'DIAGNOSTICS'
+src/index.ts(1,1): error TS7016: Could not find a declaration file for module 'lodash/debounce'. '/fixture/node_modules/lodash/debounce.js' implicitly has an 'any' type.
+src/index.ts(2,1): error TS7016: Could not find a declaration file for module '@fixture/tool/extra'. '/fixture/node_modules/@fixture/tool/extra.js' implicitly has an 'any' type.
+src/index.ts(3,1): error TS7016: Could not find a declaration file for module 'renamed/extra'. '/fixture/node_modules/renamed/extra.js' implicitly has an 'any' type.
+src/index.ts(4,1): error TS7016: Could not find a declaration file for module '@fixture/workspace/utils'. '/fixture/node_modules/@fixture/workspace/utils.js' implicitly has an 'any' type.
+src/index.ts(5,1): error TS7016: Could not find a declaration file for module '@app/local'. '/fixture/src/local.js' implicitly has an 'any' type.
+DIAGNOSTICS
+exit 2
+`, { mode: 0o755 });
+        await writeFile(path.join(binDir, "npm"), `#!/bin/sh
+printf '%s\\n' "$2" >> "\${0%/*}/../../registry-lookups"
+printf '%s\\n' '"1.0.0"'
+`, { mode: 0o755 });
+
+        const { errors } = await typescriptChecker.check(root);
+        expect(errors.map(error => error.code)).toEqual(["MISSING_TYPES_PACKAGE", "MISSING_TYPES_PACKAGE", "TS7016", "TS7016", "TS7016"]);
+        expect(errors[0].message).toContain("npm install -D @types/lodash");
+        expect(errors[1].message).toContain("npm install -D @types/fixture__tool");
+        expect(await readFile(path.join(root, "registry-lookups"), "utf8")).toBe("@types/fixture__tool\n");
+    } finally {
+        vi.unstubAllEnvs();
+        await rm(root, { recursive: true, force: true });
+    }
+});

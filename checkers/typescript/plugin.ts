@@ -1,5 +1,6 @@
 import { execaCommandEnvironment } from "../../cli/lib/execution-policy.js";
 import { readProjectText } from "../../cli/lib/project-path.js";
+import { declaredDependencies, registryPackageForImport, type PackageManifest } from "../../cli/lib/package-tools.js";
 // ─── TypeScript Checker Plugin ────────────────────────────────────────────────
 import type { CheckerPlugin, CheckerResult, ParsedError } from "../../cli/lib/checker-types.js";
 import { execa } from "execa";
@@ -50,32 +51,18 @@ function parseTsc(stdout: string, stderr: string, projectPath: string): ParsedEr
 
 // ─── TS7016 enrichment helpers ────────────────────────────────────────────────
 
-/** Extract the bare module name from a TS7016 error message. */
-function extractModuleName(message: string): string | null {
-  // "Could not find a declaration file for module 'bcryptjs'."
-  // "Could not find a declaration file for module 'lodash/debounce'."
-  const m = message.match(/module\s+['"]([^'"]+)['"]/);
-  return m ? m[1] : null;
-}
-
 /**
- * Check whether @types/<module> exists on the npm registry.
+ * Check whether a DefinitelyTyped package exists on the npm registry.
  * Uses a module-level cache + hardcoded allowlist to avoid repeated network calls.
  */
-async function checkTypesPackageExists(moduleName: string): Promise<boolean> {
-  // Scoped packages: @scope/foo → check @types/scope__foo
-  // (DefinitelyTyped convention for scoped packages)
-  const typesName = moduleName.startsWith("@")
-    ? `@types/${moduleName.slice(1).replace("/", "__")}`
-    : `@types/${moduleName}`;
-
+async function checkTypesPackageExists(packageName: string, typesName: string): Promise<boolean> {
   // Cache hit
   if (_typesRegistryCache.has(typesName)) {
     return _typesRegistryCache.get(typesName)!;
   }
 
   // Hardcoded allowlist (covers ~60 most common packages)
-  if (!moduleName.startsWith("@") && KNOWN_TYPES_PACKAGES.has(moduleName)) {
+  if (KNOWN_TYPES_PACKAGES.has(packageName)) {
     _typesRegistryCache.set(typesName, true);
     return true;
   }
@@ -231,6 +218,13 @@ async function enrichTs7016Errors(
   errors: ParsedError[],
   projectPath: string,
 ): Promise<ParsedError[]> {
+  if (!errors.some(error => error.code === "TS7016" && error.severity === "error")) return errors;
+  let manifest: PackageManifest | undefined;
+  try {
+    const text = readProjectText(projectPath, "package.json");
+    if (text !== null) manifest = JSON.parse(text);
+  } catch { /* Other checkers report invalid manifests. */ }
+  const dependencies = declaredDependencies(manifest);
   const enriched: ParsedError[] = [];
 
   for (const err of errors) {
@@ -239,20 +233,23 @@ async function enrichTs7016Errors(
       continue;
     }
 
-    const moduleName = extractModuleName(err.message);
-    if (!moduleName) {
+    const match = err.message.match(/module\s+['"]([^'"]+)['"](?:\.\s+['"]([^'"]+)['"] implicitly)?/);
+    if (!match) {
       enriched.push(err);
       continue;
     }
+    const [, moduleName, resolvedPath] = match;
 
-    // ── Fix 0: Check @types/<module> on npm ───────────────────────────────
-    const hasTypesPackage = await checkTypesPackageExists(moduleName);
-    if (hasTypesPackage) {
+    // Keep the full import for local declaration matching, but use the package root for @types.
+    const packageName = !resolvedPath || /(?:^|[/\\])node_modules[/\\]/.test(resolvedPath)
+      ? registryPackageForImport(moduleName, dependencies) : undefined;
+    const typesName = packageName && `@types/${packageName.replace(/^@/, "").replace("/", "__")}`;
+    if (packageName && typesName && !dependencies.has(typesName) && await checkTypesPackageExists(packageName, typesName)) {
       enriched.push({
         ...err,
         code: "MISSING_TYPES_PACKAGE",
         severity: "error",
-        message: `@types/${moduleName} exists on npm — install it with your package manager (e.g. npm install -D @types/${moduleName})`,
+        message: `${typesName} exists on npm — install it with your package manager (e.g. npm install -D ${typesName})`,
         raw: err.raw,
       });
       continue;
