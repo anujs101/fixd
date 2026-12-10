@@ -1,4 +1,4 @@
-import { runSemanticChecks } from "../semantic-checks.js";
+import { formatSemanticFailureOutput, runSemanticChecks } from "../semantic-checks.js";
 import { sessionStopReason } from "../session-budget.js";
 import { loadJournal } from "../file-journal.js";
 import { runUndo } from "../../undo.js";
@@ -83,10 +83,12 @@ export async function runRepairLoop(
       runDiagnostics(projectPath),
     ]);
     const semantic = await runSemanticChecks(projectPath);
+    const semanticOutput = formatSemanticFailureOutput(semantic);
     const checks = [...normalizeChecks(projectPath, "plugin", freshResults),
       ...normalizeChecks(projectPath, "legacy", legacy), ...semantic];
     const freshGraph = buildIssueGraph(freshResults, activePlugins);
     verifySpinner.stop();
+    if (semanticOutput) info(semanticOutput);
 
     const remainingErrors = checks.flatMap(check => check.diagnostics).filter(d => d.severity === "error").length;
     const remainingTotal = checks.flatMap(check => check.diagnostics).length;
@@ -154,6 +156,7 @@ export async function runRepairLoop(
         fileContents.length > 0 ? fileContents.join("\n\n") : "",
         freshReport,
         ...checks.flatMap(check => check.diagnostics.map(d => `[${d.source}/${d.checker}] ${d.message}`)),
+        semanticOutput,
       ].filter(Boolean).join("\n");
 
       const { resetSession } = await import("../agent.js");

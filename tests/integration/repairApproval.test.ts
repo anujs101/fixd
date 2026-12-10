@@ -12,9 +12,11 @@ import { scanProject } from "../../src/actions/scanFiles.js";
 import { clearNormalizedPatchHistory, resetBackupSession } from "../../cli/lib/patcher.js";
 import type { CheckerPlugin } from "../../cli/lib/checker-types.js";
 import { confirm, info } from "../../cli/lib/display.js";
+import { sendMessage } from "../../cli/lib/agent.js";
+import { withSemanticChecks } from "../../cli/lib/semantic-checks.js";
 
 vi.mock("../../cli/lib/agent.js", () => ({
-    sendMessage: async () => [{ text: "<<<EDIT: sample.ts>>>\n<<<SEARCH>>>\nbefore\n<<<REPLACE>>>\nafter\n<<<END>>>" }],
+    sendMessage: vi.fn(async () => [{ text: "<<<EDIT: sample.ts>>>\n<<<SEARCH>>>\nbefore\n<<<REPLACE>>>\nafter\n<<<END>>>" }]),
     setActiveProject: () => {},
     resetSession: () => {},
 }));
@@ -80,6 +82,28 @@ test("repair stops after the user declines", async () => {
     await runFixture();
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(await readFile(file, "utf8")).toBe("before");
+});
+
+test("doctor prints safe semantic failure evidence and includes it in the repair prompt", async () => {
+    const secret = "fixture-authentication-credential";
+    const evidence = "Failed to resolve /src/bootstrap.tsx from index.html";
+    vi.mocked(confirm).mockResolvedValue(true);
+    vi.mocked(sendMessage).mockClear();
+    await writeFile(path.join(root, ".fixd-checks.json"), JSON.stringify({ version: 1, checks: [
+        { id: "vite-build", executable: "node", args: ["check.cjs"], timeoutMs: 1000 },
+    ] }));
+    await writeFile(path.join(root, "check.cjs"), `
+if (require("node:fs").readFileSync("sample.ts", "utf8") !== "after") {
+    console.error(${JSON.stringify(`${evidence}\nAuthorization: Bearer ${secret}`)});
+    process.exitCode = 1;
+}
+`);
+    await withSemanticChecks(root, async () => true, runFixture);
+    expect(info).toHaveBeenCalledWith(expect.stringContaining(evidence));
+    expect(sendMessage).toHaveBeenCalledWith(expect.stringContaining(evidence), "diagnose");
+    expect(JSON.stringify(vi.mocked(info).mock.calls)).not.toContain(secret);
+    expect(JSON.stringify(vi.mocked(sendMessage).mock.calls)).not.toContain(secret);
+    expect(info).toHaveBeenCalledWith("Repair verification: FIXED (2 resolved, 0 introduced)");
 });
 
 test("the reviewed batch expires if a file changes while approval is pending", async () => {

@@ -2,17 +2,45 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
-import { promisify } from "node:util";
+import { promisify, stripVTControlCharacters } from "node:util";
+import { redactContext } from "./context-budget.js";
+import { loadConfig } from "./endpoints.js";
 import { commandEnvironment } from "./execution-policy.js";
 import { projectFile, readProjectText } from "./project-path.js";
 import { consumeBudget, remainingMs } from "./session-budget.js";
 import { normalizeChecks, type CheckRun, type CheckStatus } from "./verification.js";
 
 const CONFIG = ".fixd-checks.json";
+const MAX_FAILURE_OUTPUT = 2048;
 const exec = promisify(execFile);
 type Check = { id: string; executable: string; args: string[]; timeoutMs: number };
 type Manifest = { checks: Check[]; fingerprint: string };
 const approval = new AsyncLocalStorage<{ root: string; manifest: Manifest }>();
+
+function failureExcerpt(stdout: string, stderr: string, endpointKeys: string[]): string {
+    const text = stripVTControlCharacters([stderr, stdout].filter(Boolean).join("\n"))
+        .replace(/\r\n?/g, "\n")
+        .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "");
+    let redacted = redactContext(text);
+    for (const key of endpointKeys) {
+        redacted = redacted.replaceAll(key, "[REDACTED]");
+    }
+    const excerpt = redacted
+        .replace(/(\bbearer\s+)[A-Za-z0-9._~+\/=-]{8,}/gi, "$1[REDACTED]")
+        .replace(/(\b[\w-]{0,80}(?:api[_-]?key|token|password|secret|authorization)["']?\s*[:=]\s*(?:(?:bearer|basic)\s+)?)(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi, "$1[REDACTED]")
+        .trim();
+    if (excerpt.length <= MAX_FAILURE_OUTPUT) return excerpt;
+    const marker = "\n[output truncated]\n";
+    const head = 1400;
+    return excerpt.slice(0, head) + marker + excerpt.slice(-(MAX_FAILURE_OUTPUT - head - marker.length));
+}
+
+export function formatSemanticFailureOutput(checks: CheckRun[]): string {
+    return checks.flatMap(check => check.diagnostics)
+        .filter(diagnostic => diagnostic.source === "semantic" && diagnostic.raw)
+        .map(diagnostic => `${diagnostic.checker} command output (untrusted):\n  ${diagnostic.raw.replaceAll("\n", "\n  ")}`)
+        .join("\n");
+}
 
 function readManifest(root: string): Manifest | null {
     const file = projectFile(root, CONFIG, true);
@@ -51,11 +79,11 @@ export async function withSemanticChecks<T>(root: string, approve: (description:
 
 export async function runSemanticChecks(root: string): Promise<CheckRun[]> {
     const state = approval.getStore();
-    type Status = { checker: string; status: CheckStatus; reason?: string };
-    const normalize = (results: Status[]) => normalizeChecks(root, "semantic", results.map(({ checker, status, reason }) => ({
+    type Status = { checker: string; status: CheckStatus; reason?: string; output?: string };
+    const normalize = (results: Status[]) => normalizeChecks(root, "semantic", results.map(({ checker, status, reason, output }) => ({
         checker, status, passed: status === "passed", skipped: status === "unavailable", skipReason: reason,
         errors: status === "failed" ? [{ severity: "error" as const, code: "SEMANTIC_CHECK_FAILED",
-            message: `Semantic check ${checker} failed`, raw: "" }] : [],
+            message: `Semantic check ${checker} failed`, raw: output ?? "" }] : [],
         warnings: [],
     })));
     function unavailable(reason: string) {
@@ -74,6 +102,7 @@ export async function runSemanticChecks(root: string): Promise<CheckRun[]> {
     if (!manifest || !stillApproved()) return unavailable("Semantic check configuration changed. Review it in a new session.");
 
     const results: Status[] = [];
+    let endpointKeys: string[] | undefined;
     for (const check of pinned.checks) {
         if (!stillApproved()) return unavailable("Semantic check configuration changed. Review it in a new session.");
         try {
@@ -82,10 +111,22 @@ export async function runSemanticChecks(root: string): Promise<CheckRun[]> {
                 timeout: Math.min(check.timeoutMs, remainingMs()), maxBuffer: 256 * 1024 });
             results.push({ checker: check.id, status: "passed" });
         } catch (error) {
-            const failure = error as { code?: number | string; killed?: boolean; signal?: string };
+            const failure = error as {
+                code?: number | string; killed?: boolean; signal?: string; stdout?: string; stderr?: string;
+            };
             const status = failure.code === "ENOENT" ? "unavailable"
                 : failure.killed || failure.signal || typeof failure.code !== "number" ? "error" : "failed";
-            results.push({ checker: check.id, status, reason: status === "failed"
+            let output: string | undefined;
+            if (status === "failed" && (failure.stdout || failure.stderr)) {
+                if (!endpointKeys) {
+                    const { endpoints } = await loadConfig();
+                    endpointKeys = Array.isArray(endpoints)
+                        ? endpoints.map(endpoint => endpoint?.apiKey).filter((key): key is string => typeof key === "string" && key.length >= 8)
+                        : [];
+                }
+                output = failureExcerpt(failure.stdout ?? "", failure.stderr ?? "", endpointKeys);
+            }
+            results.push({ checker: check.id, status, output, reason: status === "failed"
                 ? `Check exited with status ${failure.code}` : "Check could not complete within execution limits" });
         }
     }

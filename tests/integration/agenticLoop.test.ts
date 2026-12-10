@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-vi.mock("../../cli/lib/semantic-checks.js", () => ({ runSemanticChecks: async () => [] }));
+vi.mock("../../cli/lib/semantic-checks.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../cli/lib/semantic-checks.js")>(),
+  runSemanticChecks: async () => [],
+}));
 
 vi.mock("../../cli/lib/versionCheck.js", () => ({ checkForUpdate: async () => {} }));
 vi.mock("../../cli/lib/session-budget.js", async importOriginal => {

@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { checkForUpdate } from "./lib/versionCheck.js";
-import { withSemanticChecks } from "./lib/semantic-checks.js";
+import { formatSemanticFailureOutput, withSemanticChecks } from "./lib/semantic-checks.js";
 import { sessionStopReason, withSessionBudget } from "./lib/session-budget.js";
 import { rememberVerifiedRepair } from "./lib/verified-memory.js";
 import { compareChecks } from "./lib/verification.js";
@@ -307,11 +307,14 @@ async function agenticTurn(
                 state.memory = currentMemory;
             }
 
+            const semanticOutput = formatSemanticFailureOutput(after.checks);
+            if (semanticOutput) info(semanticOutput);
             const escalation = outcome === "no_change" ? detectEscalation(state.hypotheses, newIssues) : "";
             const verdict = verification.outcome.replaceAll("_", " ");
             const msg = `[Fix Outcome: ${verdict} — ${verification.resolved.length} resolved, ${verification.introduced.length} introduced]`
                 + (verification.incomplete.length ? ` Incomplete checks: ${verification.incomplete.join(", ")}.` : "")
-                + (escalation ? `\n${escalation}` : "");
+                + (escalation ? `\n${escalation}` : "")
+                + (semanticOutput ? `\n${semanticOutput}` : "");
             await agenticTurn(msg, projectRoot, depth + 1, state, alreadyRan, projectLibraries, sessionLog, sessionChangedFiles, newIssues, currentMemory, plugins);
             return;
         }
@@ -327,8 +330,11 @@ async function agenticTurn(
             if (beforeCommand && r2.executed) {
                 const afterCommand = await captureVerification(projectRoot, plugins ?? []);
                 state.verification = afterCommand;
+                const semanticOutput = formatSemanticFailureOutput(afterCommand.checks);
+                if (semanticOutput) info(semanticOutput);
                 const checked = compareChecks(beforeCommand.checks, afterCommand.checks);
                 commandObservation += `\nCommand verification: ${checked.outcome} (${checked.resolved.length} resolved, ${checked.introduced.length} introduced).`;
+                if (semanticOutput) commandObservation += `\n${semanticOutput}`;
             }
             await agenticTurn(commandObservation, projectRoot, depth + 1, state, alreadyRan, projectLibraries, sessionLog, sessionChangedFiles, detectedIssues, currentMemory, plugins);
             return;
