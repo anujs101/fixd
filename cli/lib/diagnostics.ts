@@ -68,21 +68,32 @@ function stripProjectPath(file: string, projectPath: string): string {
     return file.replace(projectPath + path.sep, "").replace(projectPath + "/", "");
 }
 
-/** eslint (compact format): file: line:col: severity [rule] message */
+/** The built-in JSON formatter works with both legacy and flat ESLint configs. */
 function parseEslint(stdout: string, _stderr: string, projectPath: string): ParsedError[] {
+    let results: unknown;
+    try {
+        results = JSON.parse(stdout);
+    } catch {
+        return [];
+    }
+    if (!Array.isArray(results)) return [];
+
     const errors: ParsedError[] = [];
-    const re = /^([^:]+):\s+line\s+(\d+),\s+col\s+(\d+),\s+(Error|Warning|Info)\s+-\s+(.+?)(?:\s+\(([^)]+)\))?$/gm;
-    let m;
-    while ((m = re.exec(stdout)) !== null) {
-        errors.push({
-            file: stripProjectPath(m[1].trim(), projectPath),
-            line: parseInt(m[2]),
-            col: parseInt(m[3]),
-            severity: m[4].toLowerCase() === "error" ? "error" : "warning",
-            code: m[6],
-            message: m[5].trim(),
-            raw: m[0],
-        });
+    for (const result of results) {
+        if (typeof result?.filePath !== "string" || !Array.isArray(result.messages)) continue;
+        const file = path.isAbsolute(result.filePath) ? path.relative(projectPath, result.filePath) : result.filePath;
+        for (const message of result.messages) {
+            if (typeof message?.message !== "string" || (message.severity !== 1 && message.severity !== 2)) continue;
+            errors.push({
+                file,
+                line: typeof message.line === "number" ? message.line : undefined,
+                col: typeof message.column === "number" ? message.column : undefined,
+                severity: message.severity === 2 ? "error" : "warning",
+                code: typeof message.ruleId === "string" ? message.ruleId : undefined,
+                message: message.message,
+                raw: JSON.stringify(message),
+            });
+        }
     }
     return errors;
 }
@@ -202,8 +213,8 @@ const STACK_CHECKERS: StackChecker[] = [
     {
         stack: "JavaScript (ESLint)",
         indicators: [".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yaml", "eslint.config.js", "eslint.config.mjs"],
-        command: "node_modules/.bin/eslint . --ext .js,.jsx,.ts,.tsx --format compact --max-warnings 0",
-        fallbacks: ["npx --no eslint . --ext .js,.jsx,.ts,.tsx --format compact --max-warnings 0"],
+        command: "node_modules/.bin/eslint . --ext .js,.jsx,.ts,.tsx --format json --max-warnings 0",
+        fallbacks: ["npx --no eslint . --ext .js,.jsx,.ts,.tsx --format json --max-warnings 0"],
         parseOutput: parseEslint,
     },
     {

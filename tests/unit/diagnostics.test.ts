@@ -27,6 +27,9 @@ vi.mock("node:child_process", () => ({
 
 import { runDiagnostics } from "../../cli/lib/diagnostics.js";
 
+const eslintArgs = ". --ext .js,.jsx,.ts,.tsx --format json --max-warnings 0";
+const eslint = `node_modules/.bin/eslint ${eslintArgs}`;
+
 function setCommand(command: string, stdout: string, stderr = "", code = 0, delay = 0): void {
   state.handlers.set(command, { stdout, stderr, code, delay });
 }
@@ -51,8 +54,10 @@ describe("diagnostics engine", () => {
 
   test(".eslintrc.json includes ESLint checker", async () => {
     writeFileSync(join(tmpDir, ".eslintrc.json"), "{}", "utf-8");
-    setCommand("node_modules/.bin/eslint . --ext .js,.jsx,.ts,.tsx --format compact --max-warnings 0", "", "", 0);
-    expect(await runDiagnostics(tmpDir)).toMatchObject([{ stack: "JavaScript (ESLint)", checker: "node_modules/.bin/eslint . --ext .js,.jsx,.ts,.tsx --format compact --max-warnings 0", passed: true, errors: [] }]);
+    setCommand(eslint, "[]");
+    expect(await runDiagnostics(tmpDir)).toMatchObject([
+      { stack: "JavaScript (ESLint)", checker: eslint, passed: true, errors: [] },
+    ]);
   });
 
   test("Cargo.toml includes Rust checker", async () => {
@@ -82,11 +87,44 @@ describe("diagnostics engine", () => {
     }]);
   });
 
-  test("parses ESLint compact output", async () => {
-    writeFileSync(join(tmpDir, ".eslintrc.json"), "{}", "utf-8");
-    setCommand("node_modules/.bin/eslint . --ext .js,.jsx,.ts,.tsx --format compact --max-warnings 0", "src/foo.ts: line 5, col 3, Error - 'x' is not defined (no-undef)", "", 1);
-    const error = (await runDiagnostics(tmpDir))[0].errors[0];
-    expect(error).toMatchObject({ file: "src/foo.ts", line: 5, col: 3, severity: "error", code: "no-undef" });
+  test("parses ESLint JSON errors, warnings, and parser failures", async () => {
+    writeFileSync(join(tmpDir, "eslint.config.js"), "export default [];");
+    setCommand(eslint, JSON.stringify([
+      {
+        filePath: join(tmpDir, "src", "foo.ts"),
+        messages: [
+          { severity: 2, ruleId: "no-undef", line: 5, column: 3, message: "'x' is not defined." },
+          { severity: 1, ruleId: "no-console", line: 6, column: 1, message: "Unexpected console statement." },
+        ],
+      },
+      {
+        filePath: join(tmpDir, "src", "bad.ts"),
+        messages: [{ severity: 2, fatal: true, ruleId: null, line: 1, column: 5, message: "Parsing error: Unexpected token" }],
+      },
+    ]), "", 1);
+    expect(await runDiagnostics(tmpDir)).toMatchObject([{
+      passed: false, status: "failed",
+      errors: [
+        { file: join("src", "foo.ts"), line: 5, col: 3, severity: "error", code: "no-undef", message: "'x' is not defined." },
+        { file: join("src", "bad.ts"), line: 1, col: 5, severity: "error", code: undefined, message: "Parsing error: Unexpected token" },
+      ],
+      warnings: [{ file: join("src", "foo.ts"), line: 6, col: 1, severity: "warning", code: "no-console" }],
+    }]);
+  });
+
+  test("uses the JSON formatter on the no-install fallback", async () => {
+    writeFileSync(join(tmpDir, ".eslintrc.json"), "{}");
+    const fallback = `npx --no eslint ${eslintArgs}`;
+    setCommand(eslint, "", "command not found", 127);
+    setCommand(fallback, "[]");
+    expect(await runDiagnostics(tmpDir)).toMatchObject([{ passed: true, status: "passed" }]);
+    expect(state.calls).toEqual([eslint, fallback]);
+  });
+
+  test("keeps ESLint execution failures distinct from lint findings", async () => {
+    writeFileSync(join(tmpDir, "eslint.config.js"), "export default [];");
+    setCommand(eslint, "", "ESLint could not load the config", 2);
+    expect(await runDiagnostics(tmpDir)).toMatchObject([{ passed: false, status: "error", errors: [], warnings: [] }]);
   });
 
   test("parses Rust cargo check output", async () => {

@@ -43,7 +43,7 @@ fs.appendFileSync("observations.jsonl", JSON.stringify(observation) + "\\n");
             .map(line => JSON.parse(line));
         expect(rows).toEqual([
             { args: ["--noEmit", "--pretty", "false"], hasPath: true, inheritedCredentialNames: [] },
-            { args: [".", "--ext", ".js,.jsx,.ts,.tsx", "--format", "compact", "--max-warnings", "0"],
+            { args: [".", "--ext", ".js,.jsx,.ts,.tsx", "--format", "json", "--max-warnings", "0"],
                 hasPath: true, inheritedCredentialNames: [] },
             { args: ["--scanner-fixture"], hasPath: true, inheritedCredentialNames: [] },
         ]);
