@@ -1,4 +1,5 @@
 import { execaCommandEnvironment } from "../../cli/lib/execution-policy.js";
+import { readProjectText } from "../../cli/lib/project-path.js";
 // ─── TypeScript Checker Plugin ────────────────────────────────────────────────
 import type { CheckerPlugin, CheckerResult, ParsedError } from "../../cli/lib/checker-types.js";
 import { execa } from "execa";
@@ -291,8 +292,52 @@ async function enrichTs7016Errors(
   return enriched;
 }
 
-async function runTsc(projectPath: string) {
+interface Tsconfig {
+  files?: unknown[];
+  include?: unknown[];
+  references?: { path: string }[];
+  extends?: string | string[];
+  compilerOptions?: { strict?: boolean };
+}
+
+function readTsconfig(projectPath: string, filename: string): Tsconfig | undefined {
+  const text = readProjectText(projectPath, filename);
+  if (text === null) return undefined;
+  try {
+    // Match strings before stripping comments or trailing commas from JSONC.
+    const json = text
+      .replace(/^\uFEFF/, "")
+      .replace(/"(?:\\[\s\S]|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, token => token.startsWith('"') ? token : " ")
+      .replace(/"(?:\\[\s\S]|[^"\\])*"|,\s*(?=[}\]])/g, token => token.startsWith(",") ? "" : token);
+    return JSON.parse(json) ?? undefined;
+  } catch {
+    return undefined; // Let tsc report invalid configuration.
+  }
+}
+
+function canCheckSolution(projectPath: string, tsconfig: Tsconfig | undefined): boolean {
+  if (!Array.isArray(tsconfig?.references) || tsconfig.references.length === 0) return false;
+  const emptyFiles = Array.isArray(tsconfig.files) && tsconfig.files.length === 0;
+  const emptyInclude = Array.isArray(tsconfig.include) && tsconfig.include.length === 0;
+  const hasNoInputs = emptyFiles && emptyInclude || tsconfig.extends === undefined && (
+    emptyFiles && tsconfig.include === undefined || emptyInclude && tsconfig.files === undefined
+  );
+  if (!hasNoInputs) return false;
+
+  // Forcing --noEmit on a dependency of another referenced project causes TS6310.
+  return tsconfig.references.every(reference => {
+    if (typeof reference?.path !== "string" || !reference.path) return false;
+    const target = path.resolve(projectPath, reference.path);
+    const filename = target.endsWith(".json") ? target : path.join(target, "tsconfig.json");
+    const child = readTsconfig(projectPath, filename);
+    return child !== undefined && (child.references === undefined ||
+      Array.isArray(child.references) && child.references.length === 0);
+  });
+}
+
+async function runTsc(projectPath: string, solution: boolean) {
   const args = ["--noEmit", "--pretty", "false"];
+  if (solution) args.unshift("--build", "--force");
   const commands = [
     { bin: path.join(projectPath, "node_modules", ".bin", "tsc"), args },
     { bin: "tsc", args },
@@ -317,30 +362,25 @@ const typescriptChecker: CheckerPlugin = {
   requires: ["TypeScript"],
   priority: 20,
   canAutoFix: false,
-  description: "Runs tsc --noEmit to find type errors",
+  description: "Checks TypeScript projects and solution configs without emitting compiled files",
 
   async check(projectPath: string): Promise<CheckerResult> {
     const start = Date.now();
     const warnings: ParsedError[] = [];
 
-    // Check tsconfig strict mode (migrated from fixEnv.ts detectIssues)
-    const tsconfigPath = path.join(projectPath, "tsconfig.json");
-    if (fs.existsSync(tsconfigPath)) {
-      try {
-        const tsconfig = JSON.parse(fs.readFileSync(tsconfigPath, "utf-8"));
-        if (tsconfig.compilerOptions?.strict !== true) {
-          warnings.push({
-            file: "tsconfig.json", severity: "warning",
-            code: "TSCONFIG_STRICT_MISSING",
-            message: "tsconfig.json does not have strict:true. Unsafe TypeScript patterns are allowed.",
-            raw: "TSCONFIG_STRICT_MISSING",
-          });
-        }
-      } catch { /* invalid JSON — package-json checker handles this */ }
+    const tsconfig = readTsconfig(projectPath, "tsconfig.json");
+    const solution = canCheckSolution(projectPath, tsconfig);
+    if (tsconfig && !solution && tsconfig.compilerOptions?.strict !== true) {
+      warnings.push({
+        file: "tsconfig.json", severity: "warning",
+        code: "TSCONFIG_STRICT_MISSING",
+        message: "tsconfig.json does not have strict:true. Unsafe TypeScript patterns are allowed.",
+        raw: "TSCONFIG_STRICT_MISSING",
+      });
     }
 
     try {
-      const result = await runTsc(projectPath);
+      const result = await runTsc(projectPath, solution);
       if (!result) return {
         checker: "typescript", category: "compile",
         passed: true, errors: [], warnings, skipped: true,

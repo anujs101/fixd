@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, vi } from "vitest";
@@ -84,6 +85,60 @@ exit 2
         expect(await readFile(path.join(root, "compiler-args"), "utf8")).toBe("--no\ntsc\n--noEmit\n--pretty\nfalse\n");
     } finally {
         vi.unstubAllEnvs();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("TypeScript checks a solution's referenced sources and reruns after an edit without emitting JavaScript", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "fixd-typescript-solution-"));
+    try {
+        const binDir = path.join(root, "node_modules", ".bin");
+        const app = path.join(root, "app");
+        await mkdir(binDir, { recursive: true });
+        await mkdir(app);
+        const compiler = createRequire(import.meta.url).resolve("typescript/bin/tsc");
+        await symlink(compiler, path.join(binDir, "tsc"));
+        await writeFile(path.join(root, "tsconfig.json"), `{
+            // A solution config lists projects rather than source files.
+            "files": [],
+            "references": [{ "path": "./app" },],
+        }`);
+        await writeFile(path.join(app, "tsconfig.json"), `{
+            /* This project's settings apply to its own sources. */
+            "compilerOptions": { "strict": true, "types": [], },
+            "files": ["main.ts"],
+        }`);
+        const source = path.join(app, "main.ts");
+        await writeFile(source, 'const value: number = "wrong";\n');
+        expect(await typescriptChecker.check(root)).toMatchObject({
+            status: "failed",
+            errors: [{ code: "TS2322", file: path.join("app", "main.ts"), line: 1 }],
+            warnings: [],
+        });
+        await writeFile(source, "const value: number = 42;\n");
+        expect(await typescriptChecker.check(root)).toMatchObject({ status: "passed", errors: [] });
+        await expect(readFile(path.join(app, "main.js"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+}, 10_000);
+
+test.each([
+    ["a root that compiles its own sources", { files: ["main.ts"] }, {}],
+    ["a solution with dependencies between projects", { files: [] }, { references: [{ path: "./lib" }] }],
+])("TypeScript retains the normal invocation for %s", async (_description, rootConfig, childConfig) => {
+    const root = await mkdtemp(path.join(tmpdir(), "fixd-typescript-project-"));
+    try {
+        const binDir = path.join(root, "node_modules", ".bin");
+        await mkdir(binDir, { recursive: true });
+        await writeFile(path.join(binDir, "tsc"), '#!/bin/sh\nprintf "%s\\n" "$@" > compiler-args\n', { mode: 0o755 });
+        await writeFile(path.join(root, "tsconfig.json"), JSON.stringify({
+            ...rootConfig, references: [{ path: "./tsconfig.app.json" }],
+        }));
+        await writeFile(path.join(root, "tsconfig.app.json"), JSON.stringify(childConfig));
+        expect(await typescriptChecker.check(root)).toMatchObject({ status: "passed" });
+        expect(await readFile(path.join(root, "compiler-args"), "utf8")).toBe("--noEmit\n--pretty\nfalse\n");
+    } finally {
         await rm(root, { recursive: true, force: true });
     }
 });
