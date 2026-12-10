@@ -7,3 +7,7 @@ Baseline branch `extra-features`, HEAD `589004d8357900b8e8f9afad5204dc390acf46c8
 Expected behavior is that repair previews its exact proposed patch batch, waits for consent, and applies the reviewed batch only while its file preconditions hold. A disposable integration test drives the real repair and patch application paths with a fixture checker and mocked model output.
 
 Before the change, all three repair integration tests failed because the real application boundary did not ask for approval. After the change, approval applies the patch, refusal stops the loop, and a changed file invalidates the reviewed proposal. The default suite passed 180 tests across 13 files and CLI type checking passed.
+
+## Model command execution
+
+Doctor chat and init setup now call the same argv executor. It rejects unsupported shell syntax, displays exact argv for approval, runs with a reduced environment, and never falls back to package installation to find an executable. A harmless pipeline is rejected in integration tests. A real Node version command runs only after the mocked consent prompt approves it. Default suite passed 182 tests in 14 files, type checking and the tracked diff check passed. Deploy retains its explicit Docker step flags and direct argv calls. Project diagnostic tools and the legacy fixed command helper still need separate trust review.

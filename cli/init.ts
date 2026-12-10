@@ -515,9 +515,7 @@ export async function runInit(useDefaults = false) {
                      : spec.pkgManager === "yarn" ? "yarn"
                      : "npm install";
 
-    const installSpinner = spin(`running ${installCmd}...`);
     const installResult  = await runCommand(installCmd, projectDir);
-    installSpinner.stop();
 
     if (installResult.exitCode === 0) {
         success("dependencies installed");
@@ -533,10 +531,8 @@ export async function runInit(useDefaults = false) {
     }
 
     for (const step of postInstallSteps) {
-        const s = spin(`running: ${step}...`);
         const r = await runCommand(step, projectDir);
-        s.stop();
-        r.exitCode === 0 ? success(`${step} — done`) : warn(`${step} failed (run manually after filling .env)`);
+        r.exitCode === 0 ? success(`${step} — done`) : warn(`Post-install action did not complete: ${r.stderr || "nonzero exit"}`);
     }
 
     // ── FIXD.md ───────────────────────────────────────────────────────────────

@@ -22,7 +22,6 @@ import {
     formatDocsForPrompt, scoreDocRelevance, type LibraryDoc,
 } from "./lib/context7.js";
 import { exploreProject, diagnoseWithAgent, synthesizeDiagnosis } from "./lib/sub-agents.js";
-import { classifyCommand } from "./lib/command-classifier.js";
 import { scanProject } from "../src/actions/scanFiles.js";
 import { detectIssues, type DetectedIssue } from "../src/actions/fixEnv.js";
 import { extractPendingCommands, runCommand, formatResultForAgent } from "./lib/executor.js";
@@ -30,7 +29,7 @@ import { runCheckerPhase } from "./lib/doctor-phases/checkers.js";
 import { runRepairLoop } from "./lib/doctor-phases/repair.js";
 import { verifyAfterFix } from "./lib/doctor-phases/verify.js";
 import {
-    printHeader, agentSays, agentWantsToRun, printCommandResult,
+    printHeader, agentSays, printCommandResult,
     spin, section, info, warn, success, printIssue, printFix,
     prompt, confirm, closePrompt, bye,
 } from "./lib/display.js";
@@ -331,16 +330,6 @@ async function agenticTurn(
         const pending = extractPendingCommands(textNoPatches, alreadyRan);
         for (const cmd of pending) {
             alreadyRan.add(cmd.command);
-            const classification = await classifyCommand(cmd.command).catch(() => ({ classification: "confirm" as const, reason: "llm-error" as const }));
-            if (classification.classification === "auto-run") {
-                console.log(`  ${chalk.dim("●")} ${chalk.dim("auto-running:")} ${chalk.white(cmd.command)}`);
-                const r = await runCommand(cmd.command, projectRoot);
-                if (r.exitCode !== 0) printCommandResult(r);
-                await agenticTurn(formatResultForAgent(r), projectRoot, depth + 1, state, alreadyRan, projectLibraries, sessionLog, sessionChangedFiles, detectedIssues, currentMemory);
-                return;
-            }
-            agentWantsToRun(cmd.command, cmd.reason, projectRoot);
-            if (!(await confirm("run this command?"))) { await agenticTurn(`[User declined: \`${cmd.command}\`]`, projectRoot, depth + 1, state, alreadyRan, projectLibraries, sessionLog, sessionChangedFiles, detectedIssues, currentMemory); return; }
             const r2 = await runCommand(cmd.command, projectRoot);
             printCommandResult(r2);
             await agenticTurn(formatResultForAgent(r2), projectRoot, depth + 1, state, alreadyRan, projectLibraries, sessionLog, sessionChangedFiles, detectedIssues, currentMemory);
