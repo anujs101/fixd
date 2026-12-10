@@ -1,3 +1,4 @@
+import { rememberVerifiedRepair } from "./lib/verified-memory.js";
 import { compareChecks } from "./lib/verification.js";
 import type { CheckerPlugin } from "./lib/checker-types.js";
 import { runReadOnlyPlan } from "./lib/doctor-phases/plan.js";
@@ -15,7 +16,7 @@ import { proposeAndApply, resetBackupSession, clearNormalizedPatchHistory } from
 import { readRelevantFiles } from "./lib/projectReader.js";
 import {
     loadMemory, saveMemory, summarizeSession,
-    addCausalEntry, recordStackPattern,
+    addCausalEntry,
     type ProjectMemory,
 } from "./lib/memory.js";
 import {
@@ -100,7 +101,7 @@ async function runLLMAnalysis(
         for (const msg of diagResponse) renderDiagnosisResponse(msg.text, knownTypes);
     } else {
         if (checkerContext) {
-            primeContext(`[Checker results for this session]\n${checkerContext}`);
+            if (process.env.FIXD_CONTEXT_GRAPH !== "off") primeContext(`[Checker results for this session]\n${checkerContext}`);
         } else {
             const exploreSpinner = spin("exploring project...");
             const exploreResult = await exploreProject(projectPath).catch(() => null);
@@ -136,7 +137,7 @@ async function runLLMAnalysis(
 // ─── Phase 6: Chat mode + agenticTurn ──────────────────────────────────────
 
 interface Hypothesis { claim: string; fix: string; outcome: "resolved" | "no_change" | "regression" | "pending" | "partial" | "inconclusive"; issuesBefore: number; issuesAfter: number; timestamp: string; }
-interface SessionState { hypotheses: Hypothesis[]; currentDepth: number; totalFixAttempts: number; startTime: string; }
+interface SessionState { memory?: ProjectMemory; hypotheses: Hypothesis[]; currentDepth: number; totalFixAttempts: number; startTime: string; }
 
 function makeSessionState(): SessionState { return { hypotheses: [], currentDepth: 0, totalFixAttempts: 0, startTime: new Date().toISOString() }; }
 
@@ -228,7 +229,7 @@ async function agenticTurn(
     parts.push(`[Working directory: ${projectRoot}]`, "", userMessage, "", formatInstruction);
     let enrichedMessage = parts.filter(Boolean).join("\n");
 
-    if (depth === 0 && process.env.CONTEXT7_API_KEY && projectLibraries.length > 0) {
+    if (depth === 0 && process.env.FIXD_CONTEXT_DOCS !== "off" && process.env.CONTEXT7_API_KEY && projectLibraries.length > 0) {
         const libs = await scoreDocRelevance(userMessage, projectLibraries).catch(() => projectLibraries);
         if (libs.length > 0) {
             const docs: LibraryDoc[] = await fetchDocsForQuery(userMessage, libs).catch(() => []);
@@ -276,6 +277,8 @@ async function agenticTurn(
                 : verification.outcome === "PARTIALLY_FIXED" ? "partial"
                 : verification.outcome === "INCONCLUSIVE" ? "inconclusive" : "no_change";
             const newIssues = after.issues;
+            if (plugins) await rememberVerifiedRepair(projectRoot, verification.outcome,
+                verification.resolved, applied.map(item => item.path)).catch(() => warn("Could not persist verified repair evidence"));
             const claim = clean.split("\n").find((l: string) => l.trim()) ?? "(no hypothesis)";
             state.hypotheses.push({ claim: claim.slice(0, 100), fix: applied.map(p => p.path).join(", "), outcome, issuesBefore: issuesBefore.length, issuesAfter: newIssues.length, timestamp: new Date().toISOString() });
 
@@ -283,7 +286,7 @@ async function agenticTurn(
                 const fu = newIssues.filter((a: DetectedIssue) => !issuesBefore.some((b: DetectedIssue) => b.type === a.type)).map((i: DetectedIssue) => i.type);
                 const ai = [...new Set(issuesBefore.map(i => i.type))];
                 for (const p of applied) currentMemory = addCausalEntry(currentMemory, { timestamp: new Date().toISOString(), file: p.path, issueType: ai.join("|") || "UNKNOWN", action: claim.slice(0, 120), outcome: outcome === "resolved" ? "resolved" : outcome === "regression" ? "regression" : "no_change", followupIssues: fu });
-                currentMemory = recordStackPattern(currentMemory, currentMemory.knownStack, ai[0] ?? "UNKNOWN", claim.slice(0, 120), outcome === "resolved" ? "success" : "failure");
+                state.memory = currentMemory;
             }
 
             const escalation = outcome === "no_change" ? detectEscalation(state.hypotheses, newIssues) : "";
@@ -375,9 +378,11 @@ export async function runDoctor(cwd?: string, fast = false, plan = false) {
         const attemptsBefore = chatState.totalFixAttempts;
         await agenticTurn(message, projectPath, 0, chatState, new Set(), projectLibraries, sessionLog, sessionChangedFiles, issues, currentMemory, checkerPhase.allPlugins);
 
+        currentMemory = chatState.memory ?? currentMemory;
         if (checkerPhase.allPlugins.length && chatState.totalFixAttempts > attemptsBefore) {
             const observation = await verifyAfterFix(projectPath, checkerPhase.allPlugins, currentMemory);
             currentMemory = observation.currentMemory;
+            chatState.memory = currentMemory;
         }
     }
     closePrompt();

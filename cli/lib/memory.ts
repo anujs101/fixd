@@ -390,10 +390,10 @@ export function formatMemoryForPrompt(memory: ProjectMemory): string {
     const relevantPatterns = patterns.filter((p) => p.confidence > 0.5).slice(0, 5);
     if (relevantPatterns.length > 0) {
         lines.push("");
-        lines.push("--- STACK PATTERNS (proven fixes for this type of project) ---");
+        lines.push("--- LEGACY STACK NOTES (unverified heuristics) ---");
         for (const p of relevantPatterns) {
             lines.push(
-                `[${p.stack}] ${p.issueType} → "${p.fixDescription}" (confidence: ${(p.confidence * 100).toFixed(0)}%, seen ${p.seenCount}x)`
+                `[${p.stack}] ${p.issueType} → "${p.fixDescription}" (heuristic score: ${p.confidence.toFixed(2)}, seen ${p.seenCount}x)`
             );
         }
         lines.push("--- END STACK PATTERNS ---");

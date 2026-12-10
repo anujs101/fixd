@@ -49,3 +49,11 @@ Interview question: How do you distinguish a reserved output budget from provide
 Passing mocked unit tests did not establish semantic correctness. The new fixture runner proves its grader can distinguish a structurally plausible patch from one that preserves expected runtime behavior. It independently checks clean and faulty baselines and compares file scope before and after repair. The scripted corpus validates the harness contract. It does not estimate stochastic model quality.
 
 Interview question: Why include an intentionally bad repair in a grader test?
+
+## Context and verified memory
+
+Previously, project instructions entered the system message and a large newest message could disappear when history was trimmed. The new assembler keeps runtime authority separate, redacts common credentials and rejects over-budget requests. Tests check that the latest request remains present or errors explicitly, and that FIXD.md is user-level evidence. Context7 now uses relevance-selected IDs and caches each request size separately.
+
+Memory adds records only when comparable checker evidence yields FIXED. A record identifies the original diagnostic, affected files, checker provenance and dependency signature. Tests verify that inconclusive fixes are excluded and dependency changes invalidate recall. The record summarizes the operation rather than retaining executable patch text. No benefit from memory or Context7 has been established in a controlled model experiment.
+
+Interview question: Which constraints belong in the privileged prompt, and which must be enforced by application code regardless of what that prompt says?

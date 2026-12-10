@@ -1,3 +1,4 @@
+import { rememberVerifiedRepair } from "../verified-memory.js";
 import { createHash } from "node:crypto";
 import { compareChecks, normalizeChecks, type CheckRun } from "../verification.js";
 import { runDiagnostics } from "../diagnostics.js";
@@ -41,6 +42,7 @@ export async function runRepairLoop(
   let prevGraphHash = "";
   let stallCount = 0;
   let beforeRepair: CheckRun[] | undefined;
+  let patchedFiles: string[] = [];
 
   for (let iter = 1; iter <= MAX_ITERATIONS; iter++) {
     const verifySpinner = spin(`repair iteration ${iter}/${MAX_ITERATIONS}...`);
@@ -82,6 +84,10 @@ export async function runRepairLoop(
     const verification = beforeRepair && compareChecks(beforeRepair, checks);
     if (verification) {
       info(`Repair verification: ${verification.outcome} (${verification.resolved.length} resolved, ${verification.introduced.length} introduced)`);
+      if (verification.outcome === "FIXED") {
+        await rememberVerifiedRepair(projectPath, verification.outcome, verification.resolved, patchedFiles)
+          .catch(() => warn("Could not persist verified repair evidence"));
+      }
       if (verification.outcome === "REGRESSION" || verification.outcome === "INCONCLUSIVE" || verification.outcome === "FIXED") break;
     }
     if (remainingErrors === 0) break;
@@ -157,6 +163,7 @@ export async function runRepairLoop(
           return;
         }
         beforeRepair = checks;
+        patchedFiles = results.filter(result => result.applied).map(result => result.path);
       }
     }
 

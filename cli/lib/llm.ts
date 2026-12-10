@@ -1,3 +1,4 @@
+import { contextBytes as estimatedContextBytes, contextLimit, redactContext } from "./context-budget.js";
 import { randomUUID } from "node:crypto";
 import { BudgetExceeded, consumeBudget, event, remainingMs, requestDeadline } from "./session-budget.js";
 // ─── Endpoint-based LLM client ────────────────────────────────────────────────
@@ -51,7 +52,7 @@ export function pickModel(task: Task, prompt?: string): "small" | "large" {
 
 // ─── Task-aware LLM parameters ──────────────────────────────────────────────────
 
-function taskParams(task: Task): { temperature: number; max_tokens: number } {
+export function taskParams(task: Task): { temperature: number; max_tokens: number } {
     switch (task) {
         case "classify":
             return { temperature: 0.1, max_tokens: 512 };
@@ -95,14 +96,19 @@ async function fetchWithRetry(
     }
 
     // Override the model in the payload with the configured model
-    const resolvedPayload = { ...payload, model };
+    const resolvedPayload = { ...payload, model, messages: payload.messages.map(message => ({
+        ...message, content: redactContext(message.content, endpoint.apiKey),
+    })) };
     delete (resolvedPayload as any).__task;
 
-    const contextBytes = Buffer.byteLength(JSON.stringify(payload.messages));
+    const contextBytes = estimatedContextBytes(resolvedPayload.messages as Message[]);
+    if (contextBytes + (payload.max_tokens ?? 4096) > contextLimit()) {
+        throw new Error("Request exceeds the context budget. Narrow the request or lower reserved output.");
+    }
     const requestId = randomUUID();
     consumeBudget({ modelCalls: 1 });
     for (let attempt = 1; attempt <= retries; attempt++) {
-        consumeBudget({ inputTokensReserved: contextBytes + 128, outputTokensReserved: payload.max_tokens ?? 4096,
+        consumeBudget({ inputTokensReserved: contextBytes, outputTokensReserved: payload.max_tokens ?? 4096,
             retries: attempt === 1 ? 0 : 1 });
         const signal = requestDeadline();
         const started = Date.now();

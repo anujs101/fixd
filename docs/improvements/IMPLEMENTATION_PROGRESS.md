@@ -35,3 +35,9 @@ CLI sessions now reserve calls, retries, bytes-based input estimates and request
 ## Offline evaluation
 
 The separately invoked evaluation uses three checked-in cases and scores the real repair and patcher with independent Node assertions and a path scope snapshot. Two repetitions passed the evaluation assertions. Four of six trials met both structural and semantic criteria. The intentionally bad case produced both partial outcomes. No live provider requests were made by this evaluation.
+
+## Context and verified memory
+
+Context assembly budgets privileged instructions, recent conversation, project evidence, request and reserved output. It rejects oversized requests explicitly. Repository guidance and memory now enter as untrusted evidence and known credential forms are redacted. An initial large-message test exposed slow credential-pattern matching. The URL matcher now bounds the scheme and username and anchors its search to a word boundary. The corrected suite passed 195 tests in 18 files, type checking and offline evaluation passed.
+
+Context7 now queries selected known library IDs consistently and keys its cache by library, sanitized topic and requested size. Verified repair records are separate from legacy notes. Only a FIXED outcome with resolved checker evidence adds a record. Dependency changes invalidate recall and init no longer marks scaffolding as a verified repair.

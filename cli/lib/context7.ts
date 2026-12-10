@@ -1,3 +1,5 @@
+import { redactContext } from "./context-budget.js";
+import { event, requestDeadline } from "./session-budget.js";
 // ─── fixd × Context7 ──────────────────────────────────────────────────────────
 // Fetches up-to-date library docs from context7.com and injects them into
 // LLM prompts, preventing stale/outdated code generation.
@@ -127,7 +129,7 @@ export async function resolveLibraryId(name: string): Promise<string | null> {
     // 3. Search API
     try {
         const url = `${BASE_URL}/search?q=${encodeURIComponent(normalized)}&limit=3`;
-        const res = await fetch(url, { headers: c7Headers() });
+        const res = await fetch(url, { headers: c7Headers(), signal: requestDeadline(10_000) });
         if (!res.ok) { resolveCache.set(normalized, null); return null; }
 
         const data = await res.json() as any;
@@ -152,8 +154,8 @@ export async function fetchDocs(
 ): Promise<LibraryDoc | null> {
     if (!process.env.CONTEXT7_API_KEY) return null;
 
-    // Q7: cache key excludes maxTokens — same doc at different limits reuses the cache
-    const cacheKey = `${libraryId}::${topic}`;
+    // Cache entries are specific to the requested size and sanitized topic.
+    const cacheKey = JSON.stringify([libraryId, redactContext(topic), maxTokens]);
 
     // ── Check disk cache first ────────────────────────────────────────────────
     const cache = await getCache();
@@ -169,8 +171,8 @@ export async function fetchDocs(
     }
 
     try {
-        const url = `${BASE_URL}${libraryId}?topic=${encodeURIComponent(topic)}&tokens=${maxTokens}`;
-        const res = await fetch(url, { headers: c7Headers() });
+        const url = `${BASE_URL}${libraryId}?topic=${encodeURIComponent(redactContext(topic))}&tokens=${maxTokens}`;
+        const res = await fetch(url, { headers: c7Headers(), signal: requestDeadline(10_000) });
 
         if (res.status === 404) return null;
         if (!res.ok) {
@@ -332,20 +334,9 @@ export async function fetchDocsForQuery(
 ): Promise<LibraryDoc[]> {
     if (!process.env.CONTEXT7_API_KEY) return [];
 
-    const lower = query.toLowerCase();
-    const matched: string[] = [];
-
-    // Simple keyword match against KNOWN_LIBRARIES keys
-    for (const [name, libId] of Object.entries(KNOWN_LIBRARIES)) {
-        if (lower.includes(name) && projectLibraries.includes(libId)) {
-            matched.push(libId);
-        }
-    }
-
-    if (matched.length === 0) return [];
-
-    // Fetch max 2 docs, 3000 tokens each
-    const toFetch = matched.slice(0, 2);
+    const known = new Set(Object.values(KNOWN_LIBRARIES));
+    const toFetch = [...new Set(projectLibraries)].filter(id => known.has(id)).slice(0, 2);
+    event("documentation-selection", { selected: toFetch.length, reason: "relevance-selected-libraries" });
     const results = await Promise.allSettled(
         toFetch.map((libId) => fetchDocs(libId, query, 3000))
     );
@@ -412,7 +403,7 @@ export async function scoreDocRelevance(
         // Map names back to library IDs, filtering unknowns
         return names
             .map((n) => nameToId[n.toLowerCase().trim()] ?? KNOWN_LIBRARIES[n.toLowerCase().trim()])
-            .filter((id): id is string => !!id);
+            .filter((id): id is string => availableLibraryIds.includes(id));
     } catch {
         // On classifier error, return all available (safe fallback — might fetch more but won't miss)
         return availableLibraryIds;
