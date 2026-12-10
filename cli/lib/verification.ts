@@ -3,7 +3,7 @@ import path from "node:path";
 import type { ParsedError } from "./checker-types.js";
 
 export type CheckStatus = "passed" | "failed" | "skipped" | "unavailable" | "error" | "not-applicable";
-export type CheckSource = "plugin" | "legacy" | "scanner";
+export type CheckSource = "plugin" | "legacy" | "scanner" | "semantic";
 export interface Diagnostic extends ParsedError {
     id: string;
     checker: string;

@@ -63,3 +63,11 @@ Interview question: Which constraints belong in the privileged prompt, and which
 Automatic repair now offers to restore the approved batch when an otherwise comparable check introduces a new blocker. Undo verifies that the displayed transaction is still current and that its after images match disk. The integration test drives the approval, repair, introduced diagnostic and restoration through the actual patcher and journal. Arbitrary command effects remain outside the recovery scope.
 
 Interview question: What state should survive a crash between a file mutation and recording its after image?
+
+## Semantic checks and controlled live experiments
+
+A compiler or structural checker cannot prove target behavior. Doctor now accepts a reviewed list of project commands and compares their status alongside scanner and plugin diagnostics. The tests demonstrate a new behavioral regression at unchanged structural evidence, an unavailable binary, a timeout and invalidated consent after configuration changes.
+
+Routing and context comparisons now have a separate opt-in live runner. The offline plan pins endpoint/model selections, fixture identity and budget. The grader accepts one fixture value, which keeps model output away from the shell and filesystem. The current synthetic corpus compares evidence snapshots rather than measuring live retrieval. Mocked HTTP verifies the runner without incurring provider charges.
+
+Interview question: How would you interpret a higher verified/scored rate if the same variant had substantially more provider errors?

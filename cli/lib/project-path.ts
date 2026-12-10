@@ -1,7 +1,7 @@
 import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
-const reserved = new Set([".git", ".fixd", ".ssh", ".aws", ".npmrc", ".netrc", "node_modules"]);
+const reserved = new Set([".git", ".fixd", ".ssh", ".aws", ".npmrc", ".fixd-checks.json", ".netrc", "node_modules"]);
 const sampleEnv = /^\.env\.(example|sample|template)$/i;
 
 /** Validate an existing path chain, or the existing prefix of a new path. */
@@ -35,12 +35,12 @@ export function projectFile(root: string, requested: string, metadata = false): 
     return absolute;
 }
 
-export function readProjectText(root: string, reportedPath: string, maxBytes = 50_000): string | null {
+export function readProjectText(root: string, reportedPath: string, maxBytes = 50_000, metadata = false): string | null {
     try {
         const relative = path.isAbsolute(reportedPath)
             ? path.relative(path.resolve(root), reportedPath)
             : reportedPath.replace(/^\.\//, "");
-        const file = projectFile(root, relative);
+        const file = projectFile(root, relative, metadata);
         const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
         try {
             const stat = fstatSync(fd);

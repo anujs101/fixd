@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+vi.mock("../../cli/lib/semantic-checks.js", () => ({ runSemanticChecks: async () => [] }));
+
 const loopState = vi.hoisted(() => ({
   responses: [] as string[],
   appliedPatchCount: 0,

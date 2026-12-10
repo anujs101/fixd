@@ -40,6 +40,7 @@ export async function anthropicFetch(
   const res = await fetch(`${endpoint.baseUrl}/v1/messages`, {
     method: "POST",
     signal: payload.signal,
+    redirect: payload.redirect,
     headers,
     body: JSON.stringify(body),
   });

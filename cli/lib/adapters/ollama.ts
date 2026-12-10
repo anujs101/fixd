@@ -34,6 +34,7 @@ export async function ollamaFetch(
   const res = await fetch(`${endpoint.baseUrl}/api/chat`, {
     method: "POST",
     signal: payload.signal,
+    redirect: payload.redirect,
     headers,
     body: JSON.stringify(body),
   });

@@ -1,3 +1,4 @@
+import { runSemanticChecks } from "../semantic-checks.js";
 import { discoverStack } from "../discovery.js";
 import { filterByStack } from "../checker-loader.js";
 import { buildIssueGraph } from "../issue-graph.js";
@@ -35,11 +36,13 @@ export async function captureVerification(projectPath: string, allPlugins: Check
         runPluginChecks(projectPath, activePlugins),
         runDiagnostics(projectPath),
     ]);
+    const semantic = await runSemanticChecks(projectPath);
     return {
         checks: [
             ...scannerCheck(projectPath, issues),
             ...normalizeChecks(projectPath, "plugin", results),
             ...normalizeChecks(projectPath, "legacy", legacy),
+            ...semantic,
         ],
         issues: issues ?? [],
         graph: buildIssueGraph(results, activePlugins),

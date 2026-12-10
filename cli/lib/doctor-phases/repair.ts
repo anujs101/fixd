@@ -1,3 +1,4 @@
+import { runSemanticChecks } from "../semantic-checks.js";
 import { sessionStopReason } from "../session-budget.js";
 import { loadJournal } from "../file-journal.js";
 import { runUndo } from "../../undo.js";
@@ -37,7 +38,7 @@ export async function runRepairLoop(
   let checkerGraph = initialGraph;
   let scan = scanResult.scan;
 
-  if (checkerResults.length === 0 || !checkerGraph || checkerGraph.rootCauses.length === 0) return;
+
 
   section("repair loop");
   const MAX_ITERATIONS = 3;
@@ -80,8 +81,9 @@ export async function runRepairLoop(
     const [freshResults, legacy] = await Promise.all([
       runPluginChecks(projectPath, activePlugins), runDiagnostics(projectPath),
     ]);
+    const semantic = await runSemanticChecks(projectPath);
     const checks = [...normalizeChecks(projectPath, "plugin", freshResults),
-      ...normalizeChecks(projectPath, "legacy", legacy)];
+      ...normalizeChecks(projectPath, "legacy", legacy), ...semantic];
     const freshGraph = buildIssueGraph(freshResults, activePlugins);
     verifySpinner.stop();
 
@@ -99,6 +101,9 @@ export async function runRepairLoop(
         await runUndo(projectPath, reviewedTransaction);
       }
       if (verification.outcome === "REGRESSION" || verification.outcome === "INCONCLUSIVE" || verification.outcome === "FIXED") break;
+    }
+    for (const check of semantic) {
+      if (check.status !== "passed") info(`${check.id}: ${check.status} (${check.reason ?? "see configuration"})`);
     }
     if (remainingErrors === 0) break;
 
@@ -147,6 +152,7 @@ export async function runRepairLoop(
         `CURRENT REPOSITORY FILES:`, fileList || "(empty)",
         fileContents.length > 0 ? fileContents.join("\n\n") : "",
         freshReport,
+        ...checks.flatMap(check => check.diagnostics.map(d => `[${d.source}/${d.checker}] ${d.message}`)),
       ].filter(Boolean).join("\n");
 
       const { resetSession } = await import("../agent.js");

@@ -43,6 +43,9 @@ function printHelp() {
         `    ${chalk.cyan("fixd doctor --fast")}   ${chalk.dim("single-agent mode (faster, no parallel sub-agents)")}`
     );
     console.log(
+        `    ${chalk.cyan("fixd doctor --semantic-checks")}   ${chalk.dim("review and enable configured verification commands")}`
+    );
+    console.log(
         `    ${chalk.cyan("fixd doctor --plan")}   ${chalk.dim("inspect project files without executing tools or writing files")}`
     );
     console.log(
@@ -272,7 +275,15 @@ async function main() {
             }
             checkForUpdate().catch(() => {});
             if (!(await preflight())) break;
-            await runDoctor(flags.includes("--fast"));
+            const run = () => runDoctor(flags.includes("--fast"));
+            if (flags.includes("--semantic-checks")) {
+                const { withSemanticChecks } = await import("./lib/semantic-checks.js");
+                const { confirm } = await import("./lib/display.js");
+                await withSemanticChecks(process.cwd(), async description => {
+                    info(description);
+                    return confirm("Allow these project commands during verification? They can run project code and modify files.");
+                }, run);
+            } else await run();
             break;
         }
         case "init": {

@@ -48,6 +48,7 @@ export async function geminiFetch(
   const res = await fetch(`${url}${keyParam}${streamParam}`, {
     method: "POST",
     signal: payload.signal,
+    redirect: payload.redirect,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });

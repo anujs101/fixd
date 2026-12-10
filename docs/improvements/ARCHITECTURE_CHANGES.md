@@ -21,3 +21,20 @@ flowchart LR
 ```
 
 Run doctor with `FIXD_CONTEXT_DOCS=off`, `FIXD_CONTEXT_MEMORY=off` or `FIXD_CONTEXT_GRAPH=off` to disable selected prompt sources for comparison. Graph formatting inside automatic repair remains active, so the graph switch currently affects interactive context. These switches leave approval and filesystem policy in force.
+
+## Project-defined semantic checks
+
+Create `.fixd-checks.json` at the project root. For example:
+
+```json
+{
+  "version": 1,
+  "checks": [
+    {"id": "behavior", "executable": "node", "args": ["--test", "test/behavior.test.js"], "timeoutMs": 30000}
+  ]
+}
+```
+
+Run `fixd doctor --semantic-checks` and review the displayed argv before enabling it. The authorization covers the exact configuration in that session, after which the checks can run before and after repairs or approved commands. The manifest is reserved from model file access. If the manifest changes, the result becomes unavailable until reviewed again. Configured checks without session approval contribute unavailable evidence. An exit of zero passes, a completed nonzero exit creates a blocking diagnostic, and a missing binary or interrupted execution is incomplete. Output is excluded from prompts and telemetry. Static plan mode remains offline.
+
+Approved semantic checks use the project's working directory and a reduced inherited environment. Package scripts and test commands are executable project code and inherit the user's OS permissions. Build outputs or other side effects can interfere with later checks and fall outside file rollback. Use trusted projects and checks with controlled side effects.

@@ -83,8 +83,8 @@ export function event(kind: string, fields: Record<string, EventValue>): void {
     }
 }
 
-export async function withSessionBudget<T>(run: () => Promise<T>, root?: string): Promise<T> {
-    const session = new Session(configuredLimits());
+export async function withSessionBudget<T>(run: () => Promise<T>, root?: string, overrides: Partial<typeof defaults> = {}): Promise<T> {
+    const session = new Session({ ...configuredLimits(), ...overrides });
     return context.run(session, async () => {
         try {
             return await run();

@@ -182,6 +182,25 @@ export async function probeEndpoint(endpoint: Endpoint, model: string): Promise<
     }
 }
 
+/** One explicit evaluation request. No preflight, implicit routing, or retry. */
+export async function evaluationCompletion(
+    messages: Message[], task: Task, route: { endpoint: Endpoint; model: string }, maxTokens: number,
+) {
+    const payload: ChatPayload & { __task: Task } = {
+        model: route.model, messages, stream: false, temperature: 0, redirect: "error",
+        max_tokens: maxTokens, __task: task,
+    };
+    const response = await fetchWithRetry(payload, 1, route);
+    const data = await response.json();
+    const text = data?.choices?.[0]?.message?.content;
+    const usage = data?.usage;
+    const metric = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+    if (typeof text !== "string" || data?.choices?.[0]?.finish_reason === "length")
+        throw new Error("Invalid or truncated provider completion");
+    return { text, inputTokens: metric(usage?.prompt_tokens), outputTokens: metric(usage?.completion_tokens),
+        cachedTokens: metric(usage?.prompt_tokens_details?.cached_tokens) };
+}
+
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 /** Strip <think>...</think> blocks emitted by extended-thinking models */
