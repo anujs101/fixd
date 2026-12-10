@@ -11,3 +11,7 @@ Before the change, all three repair integration tests failed because the real ap
 ## Model command execution
 
 Doctor chat and init setup now call the same argv executor. It rejects unsupported shell syntax, displays exact argv for approval, runs with a reduced environment, and never falls back to package installation to find an executable. A harmless pipeline is rejected in integration tests. A real Node version command runs only after the mocked consent prompt approves it. Default suite passed 182 tests in 14 files, type checking and the tracked diff check passed. Deploy retains its explicit Docker step flags and direct argv calls. Project diagnostic tools and the legacy fixed command helper still need separate trust review.
+
+## Filesystem boundaries
+
+Project file paths now reject traversal, linked components, nonregular targets and selected sensitive paths. The context reader and writable paths in patcher, scaffold and deploy use the guard. Internal memory writes re-anchor serialized state to the current project. Patch writes use exclusive temporary files. An intermediate run exposed the need to canonicalize the backup root on macOS and to replace a test coupled to the old temporary filename. After correction, 183 tests passed and CLI type checking passed.

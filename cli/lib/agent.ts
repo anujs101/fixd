@@ -1,8 +1,9 @@
+import { readProjectText } from "./project-path.js";
 // ─── fixd agent context manager ──────────────────────────────────────────────
 // Wraps llm.ts with session history management and character-derived system prompt.
 // Drop-in replacement for the old Socket.IO client.ts
 
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { chat, ask, type Message, type Task } from "./llm.js";
@@ -72,9 +73,7 @@ function loadSystemPrompt(): string {
  */
 function loadFixdMd(projectPath: string): string {
     try {
-        const fixdMdPath = path.join(projectPath, "FIXD.md");
-        if (!existsSync(fixdMdPath)) return "";
-        const content = readFileSync(fixdMdPath, "utf-8").trim();
+        const content = readProjectText(projectPath, "FIXD.md")?.trim();
         if (!content) return "";
         return `[PROJECT CONTEXT — from FIXD.md]\n${content}\n[END FIXD.md]`;
     } catch {

@@ -7,13 +7,11 @@
 //           every write, enabling `fixd undo` to restore them.
 
 import fs from "node:fs/promises";
-import { createHash } from "node:crypto";
-import fsSync from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { projectFile } from "./project-path.js";
 import path from "node:path";
-import os from "node:os";
 import chalk from "chalk";
 import { printFix, confirm, success, warn } from "./display.js";
-import { execa } from "execa";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -45,22 +43,6 @@ export interface ParseResult {
     parseErrors: string[];
 }
 
-// ─── Path traversal guard ─────────────────────────────────────────────────────
-
-/**
- * Ensures a resolved absolute path is strictly inside projectRoot.
- * Rejects `..`-escape attempts from LLM-generated paths.
- */
-function assertWithinRoot(abs: string, projectRoot: string, opPath: string): string | null {
-    const root = path.resolve(projectRoot);
-    const resolved = path.resolve(abs);
-    // Allow exact match (projectRoot itself) or any child
-    if (resolved !== root && !resolved.startsWith(root + path.sep)) {
-        return `path traversal rejected: "${opPath}" resolves outside project root`;
-    }
-    return null; // OK
-}
-
 // ─── Backup system ────────────────────────────────────────────────────────────
 //
 // One backup session per patcher module lifetime (= one fixd command invocation).
@@ -90,13 +72,14 @@ function getSessionBackupDir(projectRoot: string): string {
  */
 async function backupFile(abs: string, projectRoot: string): Promise<void> {
     try {
-        const backupDir = getSessionBackupDir(projectRoot);
-        const rel = path.relative(projectRoot, abs);
-        const dest = path.join(backupDir, rel);
+        const root = await fs.realpath(projectRoot);
+        const backupDir = getSessionBackupDir(root);
+        const rel = path.relative(root, abs);
+        const dest = projectFile(root, path.relative(root, path.join(backupDir, rel)), true);
         await fs.mkdir(path.dirname(dest), { recursive: true });
         await fs.copyFile(abs, dest);
         // Record the session backup dir so `fixd undo` can find it
-        const lastBackupFile = path.join(projectRoot, ".fixd", "last-backup");
+        const lastBackupFile = projectFile(root, ".fixd/last-backup", true);
         await fs.mkdir(path.dirname(lastBackupFile), { recursive: true });
         await fs.writeFile(lastBackupFile, backupDir, "utf-8");
     } catch {
@@ -160,9 +143,18 @@ export function parsePatchOperations(agentText: string): ParseResult {
 // ─── Atomic write helper ──────────────────────────────────────────────────────
 
 async function atomicWrite(filePath: string, content: string): Promise<void> {
-    const tmp = `${filePath}.fixd.tmp`;
-    await fs.writeFile(tmp, content, "utf-8");
-    await fs.rename(tmp, filePath);
+    const mode = await fs.stat(filePath).then(stat => stat.mode & 0o777).catch(() => 0o600);
+    const tmp = `${filePath}.fixd-${randomUUID()}.tmp`;
+    const handle = await fs.open(tmp, "wx", mode);
+    try {
+        await handle.writeFile(content, "utf8");
+        await handle.chmod(mode);
+        await handle.close();
+        await fs.rename(tmp, filePath);
+    } finally {
+        await handle.close().catch(() => {});
+        await fs.unlink(tmp).catch(() => {});
+    }
 }
 
 // ─── Diff helpers ─────────────────────────────────────────────────────────────
@@ -198,9 +190,9 @@ function contextDiff(original: string, search: string, replace: string): string 
 // ─── Preview ──────────────────────────────────────────────────────────────────
 
 export async function previewPatch(op: PatchOperation, projectRoot: string): Promise<string> {
-    const abs = path.resolve(projectRoot, op.path);
-
     try {
+        const abs = projectFile(projectRoot, op.path);
+        if (op.op === "rename") projectFile(projectRoot, op.to);
         switch (op.op) {
             case "create": {
                 const original = await fs.readFile(abs, "utf-8").catch(() => null);
@@ -352,19 +344,6 @@ async function applyStringPatch(
     const idx = content.indexOf(op.search);
     if (idx !== -1) {
         const updated = content.slice(0, idx) + op.replace + content.slice(idx + op.search.length);
-        // Fix 1: Pre-apply Prisma validation for edits
-        if (op.path.endsWith(".prisma") || op.path.includes("prisma/schema.prisma")) {
-          const prismaErr = await validatePrismaSchema(updated, projectRoot);
-          if (prismaErr) {
-            // Extract env var name from prisma error so agent knows what to fix
-            const envMatch = prismaErr.match(/Environment variable not found:\s*(\w+)/i);
-            const hint = envMatch
-              ? ` — set ${envMatch[1]} in .env first, then re-propose this edit`
-              : "";
-            return { op: "edit", path: op.path, applied: false, diff: "",
-              error: `Prisma schema invalid: ${prismaErr.slice(0, 200)}${hint}` };
-          }
-        }
         await backupFile(abs, projectRoot);
         await atomicWrite(abs, updated);
         markNormalizedApplied(op);
@@ -396,41 +375,6 @@ async function applyStringPatch(
     };
 }
 
-
-// ─── Pre-apply Prisma validation (Fix 1) ─────────────────────────────────────
-
-async function validatePrismaSchema(proposedContent: string, projectRoot: string): Promise<string | null> {
-  const tmpDir = fsSync.mkdtempSync(path.join(os.tmpdir(), "fixd-prisma-"));
-  const tmpSchema = path.join(tmpDir, "schema.prisma");
-  try {
-    await fs.writeFile(tmpSchema, proposedContent, "utf-8");
-    let env: Record<string, string> | undefined;
-    const envPath = path.join(projectRoot, ".env");
-    if (fsSync.existsSync(envPath)) {
-      const envRaw = await fs.readFile(envPath, "utf-8");
-      env = {};
-      for (const line of envRaw.split("\n")) {
-        const t = line.trim();
-        if (!t || t.startsWith("#")) continue;
-        const eq = t.indexOf("=");
-        if (eq > 0) env[t.slice(0, eq).trim()] = t.slice(eq + 1).trim();
-      }
-    }
-    const prismaBin = fsSync.existsSync(path.join(projectRoot, "node_modules", ".bin", "prisma"))
-      ? path.join(projectRoot, "node_modules", ".bin", "prisma") : "npx prisma";
-    const { stderr, exitCode } = await execa(prismaBin, ["validate"], {
-      cwd: tmpDir,
-      env: { ...process.env, ...env, DATABASE_URL: env?.DATABASE_URL ?? "file:./dev.db" },
-      reject: false, timeout: 15_000,
-    });
-    if (exitCode !== 0 && stderr) return stderr.slice(0, 500).trim();
-    return null;
-  } catch (err: any) {
-    return `Prisma validation unavailable: ${err.message}`;
-  } finally {
-    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-  }
-}
 
 // ─── Normalized dedup (Fix 2) ─────────────────────────────────────────────────
 
@@ -468,27 +412,10 @@ function isNormalizedDuplicate(op: PatchOperation): boolean {
 }
 
 export async function applyPatch(op: PatchOperation, projectRoot: string): Promise<PatchResult> {
-    const abs = path.resolve(projectRoot, op.path);
-
-    // ── Path traversal guard (5.2) ────────────────────────────────────────────
-    const traversalErr = assertWithinRoot(abs, projectRoot, op.path);
-    if (traversalErr) {
-        return { op: op.op, path: op.path, applied: false, diff: "", error: traversalErr };
-    }
-
     try {
+        const abs = projectFile(projectRoot, op.path);
         switch (op.op) {
             case "create": {
-                // Fix 1: Pre-apply Prisma validation
-                if (op.path.endsWith(".prisma") || op.path.includes("prisma/schema.prisma")) {
-                  const prismaErr = await validatePrismaSchema(op.content, projectRoot);
-                  if (prismaErr) {
-                    const envMatch = prismaErr.match(/Environment variable not found:\s*(\w+)/i);
-                    const hint = envMatch ? ` — add ${envMatch[1]} to .env first, then retry` : "";
-                    return { op: "create", path: op.path, applied: false, diff: "",
-                      error: `Prisma schema invalid: ${prismaErr.slice(0, 200)}${hint}` };
-                  }
-                }
                 // Fix 2: Normalized duplicate detection (check only — don't mark yet)
                 if (checkNormalizedDuplicate(op)) return { op: "create", path: op.path, applied: false, diff: "",
                   error: "Skipped: semantically identical patch already attempted" };
@@ -535,10 +462,7 @@ export async function applyPatch(op: PatchOperation, projectRoot: string): Promi
             }
 
             case "rename": {
-                const dest = path.resolve(projectRoot, op.to);
-                // Guard destination too
-                const destErr = assertWithinRoot(dest, projectRoot, op.to);
-                if (destErr) return { op: op.op, path: op.path, applied: false, diff: "", error: destErr };
+                const dest = projectFile(projectRoot, op.to);
                 await backupFile(abs, projectRoot);
                 await fs.mkdir(path.dirname(dest), { recursive: true });
                 await fs.rename(abs, dest);
@@ -582,10 +506,7 @@ function targets(op: PatchOperation): string[] {
 }
 
 async function fileState(root: string, relative: string): Promise<string | null> {
-    const absolute = path.resolve(root, relative);
-    if (assertWithinRoot(absolute, root, relative) || absolute === path.resolve(root)) {
-        throw new Error("Patch target must be a file inside the project");
-    }
+    const absolute = projectFile(root, relative);
     try {
         const stat = await fs.lstat(absolute);
         if (!stat.isFile()) throw new Error("Patch target is not a regular file");
@@ -700,11 +621,12 @@ export async function extractPatchesFromResponse(
 
     const valid: PatchOperation[] = [];
     for (const op of operations) {
-        // Path traversal pre-filter
-        const abs = path.resolve(projectRoot, op.path);
-        const traversalErr = assertWithinRoot(abs, projectRoot, op.path);
-        if (traversalErr) {
-            warn(`patcher: ${traversalErr}`);
+        let abs: string;
+        try {
+            abs = projectFile(projectRoot, op.path);
+            if (op.op === "rename") projectFile(projectRoot, op.to);
+        } catch (error) {
+            warn(`patcher: ${(error as Error).message}`);
             continue;
         }
 

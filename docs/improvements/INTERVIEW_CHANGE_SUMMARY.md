@@ -13,3 +13,9 @@ Interview question: What does the user approve, and what happens when an affecte
 Chat previously treated shell prefixes and model classification as sufficient authority to execute, and init poststeps entered the shell through a different path. The shared executor validates a literal argv action and requires confirmation before spawning it. Two tests cover rejected syntax, refusal and successful execution of a harmless version check. A fully typed provider action schema could support richer arguments in a later phase. The scope here is application policy for proposed commands. Approved binaries and repository scripts retain normal host permissions.
 
 Interview question: Why can a script or test runner change files even when it takes ordinary arguments?
+
+## Filesystem boundaries
+
+The old patcher checked lexical prefixes. The new guard walks the path from a canonical project root and checks file types, including both sides of renames. A disposable regression test checks that an ordinary linked directory alias and a sensitive path are rejected. Exclusive temporary names avoid collisions with fixed suffixes. Node's path-based API leaves a race if another process changes a parent between validation and mutation.
+
+Interview question: What can canonical validation establish, and what guarantee would require a stronger filesystem primitive or OS isolation?

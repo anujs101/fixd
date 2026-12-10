@@ -1,3 +1,4 @@
+import { symlinkSync } from "node:fs";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, afterEach, describe, expect, test, vi } from "vitest";
@@ -151,6 +152,16 @@ describe("proposeAndApply and applyPatch", () => {
     expect(readdirSync(tmpDir)).toEqual([]);
   });
 
+  test("rejects links and sensitive paths before editing", async () => {
+    mkdirSync(join(tmpDir, "nested"));
+    symlinkSync("nested", join(tmpDir, "alias"));
+    const alias = await applyPatch({ op: "create", path: "alias/new.ts", content: "fixture" }, tmpDir);
+    const secret = await applyPatch({ op: "create", path: ".env", content: "fixture" }, tmpDir);
+    expect(alias.applied).toBe(false);
+    expect(secret.applied).toBe(false);
+    expect(readdirSync(join(tmpDir, "nested"))).toEqual([]);
+  });
+
   test("backup is created before every overwrite", async () => {
     writeFileSync(join(tmpDir, "file.ts"), "old", "utf-8");
     await applyPatch({ op: "create", path: "file.ts", content: "new" }, tmpDir);
@@ -181,15 +192,15 @@ describe("proposeAndApply and applyPatch", () => {
 
   test("atomic write tmp file is cleaned up on success", async () => {
     await applyPatch({ op: "create", path: "file.ts", content: "ok" }, tmpDir);
-    expect(existsSync(join(tmpDir, "file.ts.fixd.tmp"))).toBe(false);
+    expect(readdirSync(tmpDir)).toEqual(["file.ts"]);
   });
 
-  test("atomic write preserves original when rename fails", async () => {
+  test("atomic write does not use a predictable temporary path", async () => {
     writeFileSync(join(tmpDir, "file.ts"), "old", "utf-8");
     mkdirSync(join(tmpDir, "file.ts.fixd.tmp"), { recursive: true });
     const result = await applyPatch({ op: "create", path: "file.ts", content: "new" }, tmpDir);
-    expect(result.applied).toBe(false);
-    expect(readFileSync(join(tmpDir, "file.ts"), "utf-8")).toBe("old");
+    expect(result.applied).toBe(true);
+    expect(readFileSync(join(tmpDir, "file.ts"), "utf-8")).toBe("new");
   });
 
   test("undo restores all files from last backup", async () => {

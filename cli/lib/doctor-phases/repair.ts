@@ -1,3 +1,4 @@
+import { readProjectText } from "../project-path.js";
 // ─── Phase 5: Repository-Driven Repair Loop ─────────────────────────────────
 // Iterative fix+verify. Every iteration starts from current filesystem state.
 // Stops when checkers pass or max iterations reached.
@@ -113,9 +114,8 @@ export async function runRepairLoop(
       const errorFiles = [...new Set(freshGraph.rootCauses.filter(rc => rc.file).map(rc => rc.file!))].slice(0, 8);
       const fileContents: string[] = [];
       for (const f of errorFiles) {
-        const fp = path.join(projectPath, f);
-        if (fs.existsSync(fp)) {
-          let content = fs.readFileSync(fp, "utf-8");
+        let content = readProjectText(projectPath, f);
+        if (content !== null) {
           if (f.endsWith(".json") && content.trim().startsWith("{")) {
             try { content = JSON.stringify(JSON.parse(content), null, 2); } catch { /* leave as-is */ }
           }
@@ -144,7 +144,7 @@ export async function runRepairLoop(
         for (const [, wp] of [...clean.matchAll(/<<<WRITE:\s*([^\n>]+)>>>/g)]) {
           const target = wp.trim();
           if (repoFiles.has(target)) {
-            const existing = (() => { try { return fs.readFileSync(path.join(projectPath, target), "utf-8"); } catch { return ""; } })();
+            const existing = (readProjectText(projectPath, target) ?? "");
             const m = clean.match(new RegExp(`<<<WRITE:\\s*${target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}>>>\\s*([\\s\\S]*?)<<<END>>>`, 'i'));
             if (m?.[1]?.trim() === existing.trim()) { warn(`Skipping duplicate: ${target}`); continue; }
           }

@@ -1,3 +1,4 @@
+import { projectFile } from "./lib/project-path.js";
 import chalk from "chalk";
 import path from "node:path";
 import fs from "node:fs/promises";
@@ -194,7 +195,7 @@ export async function runInit(useDefaults = false) {
         ? "my-app"
         : (await prompt("project name") || "");
 
-    if (!projectName) { warn("project name is required"); closePrompt(); return; }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(projectName)) { warn("Use a simple project directory name"); closePrompt(); return; }
 
     const norm = (s: string) => s.trim().toLowerCase();
 
@@ -469,7 +470,7 @@ export async function runInit(useDefaults = false) {
 
     const projectDir = path.join(process.cwd(), projectName);
     try {
-        await fs.mkdir(projectDir, { recursive: true });
+        await fs.mkdir(projectDir);
     } catch (err: any) {
         warn(`could not create ${projectDir}: ${err.message}`);
         closePrompt();
@@ -543,7 +544,7 @@ export async function runInit(useDefaults = false) {
 
     if (fixdMdContent) {
         try {
-            await fs.writeFile(path.join(projectDir, "FIXD.md"), fixdMdContent, "utf-8");
+            await fs.writeFile(projectFile(projectDir, "FIXD.md"), fixdMdContent, { flag: "wx", mode: 0o600 });
             success("FIXD.md created (project context for future fixd sessions)");
         } catch {
             warn("could not write FIXD.md");

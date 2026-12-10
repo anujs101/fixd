@@ -1,3 +1,4 @@
+import { readProjectText } from "./lib/project-path.js";
 // ─── fixd doctor — Diagnostic Orchestrator ──────────────────────────────────
 // Phase 1+2 → scan.ts       (project scan + issue detection)
 // Phase 3   → checkers.ts   (discovery engine + checker plugins)
@@ -255,8 +256,8 @@ async function agenticTurn(
     const errorFiles = detectedIssues.map(i => i.file).filter((f): f is string => typeof f === "string").filter((f, idx, arr) => arr.indexOf(f) === idx);
     let errorFileContents = "";
     for (const relPath of errorFiles) {
-        const abs = path.join(projectRoot, relPath);
-        if (fs.existsSync(abs)) errorFileContents += `\n--- FILE: ${relPath} ---\n${fs.readFileSync(abs, "utf-8")}\n--- END FILE ---\n`;
+        const content = readProjectText(projectRoot, relPath);
+        if (content !== null) errorFileContents += `\n--- FILE: ${relPath} ---\n${content}\n--- END FILE ---\n`;
     }
 
     const isFixRequest = /fix|apply|implement|create|add|remove|update|change|patch|edit/i.test(userMessage);
