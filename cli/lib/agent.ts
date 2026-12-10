@@ -6,7 +6,7 @@ import { readProjectText } from "./project-path.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { chat, ask, type Message, type Task } from "./llm.js";
+import { chat, probeEndpoint, type Message, type Task } from "./llm.js";
 import { loadMemory, formatMemoryForPrompt, type ProjectMemory } from "./memory.js";
 
 // ─── System prompt — built from characters/agent.character.json ───────────────
@@ -167,26 +167,12 @@ export async function sendMessage(
         ...trimmed,
     ];
 
-    // P0 fix: retry once on transient failures (network errors, 5xx).
-    // Auth errors (401/403) and other permanent errors are not retried.
     let reply: string;
     try {
         reply = await chat(messages, task);
-    } catch (err: any) {
-        // Don't retry auth errors — they won't resolve without config changes
-        if (err.message?.includes("Invalid") || err.message?.includes("API key")) {
-            history.pop(); // remove orphaned user message
-            throw err;
-        }
-        // Transient: wait 2s and retry once
-        const { warn: displayWarn } = await import("./display.js");
-        displayWarn(`API call failed (${err.message}) — retrying once...`);
-        try {
-            reply = await chat(messages, task);
-        } catch (retryErr: any) {
-            history.pop(); // remove orphaned user message
-            throw retryErr;
-        }
+    } catch (error) {
+        history.pop();
+        throw error;
     }
 
     history.push({ role: "assistant", content: reply });
@@ -212,12 +198,11 @@ export function primeContext(text: string): void {
 
 // ─── Endpoint health ─────────────────────────────────────────────────────────
 
-import { loadConfig, getEndpoint, type Endpoint } from "./endpoints.js";
+import { loadConfig, type Endpoint } from "./endpoints.js";
 
 export async function checkEndpoint(endpoint: Endpoint): Promise<boolean> {
     try {
-        // Simple connectivity check: try a minimal completion
-        await ask("ping", "classify", "Reply with: pong");
+        await probeEndpoint(endpoint, endpoint.models[0] ?? "");
         return true;
     } catch {
         return false;
@@ -227,12 +212,13 @@ export async function checkEndpoint(endpoint: Endpoint): Promise<boolean> {
 export async function checkAllEndpoints(): Promise<{ name: string; ok: boolean; error?: string }[]> {
     const config = await loadConfig();
     const results: { name: string; ok: boolean; error?: string }[] = [];
-    for (const ep of config.endpoints) {
+    for (const endpoint of config.endpoints) {
         try {
-            const ok = await checkEndpoint(ep);
-            results.push({ name: ep.name, ok, error: ok ? undefined : "unreachable" });
-        } catch (err: any) {
-            results.push({ name: ep.name, ok: false, error: err.message });
+            const route = Object.values(config.routing).find(item => item.endpoint === endpoint.name && item.model);
+            await probeEndpoint(endpoint, route?.model || endpoint.models[0] || "");
+            results.push({ name: endpoint.name, ok: true });
+        } catch (error) {
+            results.push({ name: endpoint.name, ok: false, error: (error as Error).message });
         }
     }
     return results;

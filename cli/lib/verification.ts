@@ -1,3 +1,4 @@
+import { event } from "./session-budget.js";
 import path from "node:path";
 import type { ParsedError } from "./checker-types.js";
 
@@ -69,5 +70,6 @@ export function compareChecks(before: CheckRun[], after: CheckRun[]) {
         : incomplete.length || !required.size ? "INCONCLUSIVE"
         : resolved.length && !newErrors.length ? "FIXED"
         : resolved.length ? "PARTIALLY_FIXED" : "NO_CHANGE";
+    event("verification", { outcome, resolved: resolved.length, introduced: introduced.length, incomplete: incomplete.length });
     return { outcome, resolved, introduced, unchanged, warnings, incomplete };
 }

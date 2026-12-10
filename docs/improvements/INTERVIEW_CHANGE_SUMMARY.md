@@ -37,3 +37,9 @@ Interview question: Why does the placement of a consent gate matter as much as t
 The old count-based oracle could subtract a fixed error and add a regression without noticing. The new comparison uses checker, source, location, code, severity, message and duplicate occurrence. A regression test replaces one error with another while holding the total constant. Other cases cover repeated diagnostics and unavailable checks. The trade-off is sensitivity to diagnostics moving between lines. Semantic behavior still requires independent tests.
 
 Interview question: What should a verifier conclude if a compiler that previously reported an error is skipped after the change?
+
+## Budgets, endpoint probes and events
+
+The previous retry layers could multiply requests and the provider adapters lacked deadlines. A session now reserves calls, retries and token estimates before sending requests, and adapters receive abort signals. Health requests address the actual endpoint with a configured model. Local doctor events capture route, request time, attempts, available usage, action approvals and verification. Mocked transport and budget tests establish the contract. Provider conformance and streaming-usage coverage require further testing.
+
+Interview question: How do you distinguish a reserved output budget from provider-reported consumption?

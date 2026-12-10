@@ -27,3 +27,7 @@ Both plan entry points now stop after static manifest, environment, dependency a
 ## Diagnostic verification
 
 Legacy and plugin findings now normalize into execution status and stable diagnostic identities. Repair and interactive patch verification compare before and after observations. The previous working-tree verifier's node-count behavior was superseded by the requested identity comparison. The graph's independent working-tree changes remain unstaged. The first suite run caught an inaccurate child-process mock contract that the previous parser-based pass condition masked. Capturing the callback exit and streams explicitly restored the contract. The full suite then passed 192 tests in 16 files and CLI type checking passed.
+
+## Session budgets, endpoint probes and telemetry
+
+CLI sessions now reserve calls, retries, bytes-based input estimates and requested output capacity before inference. Proposed command actions and file transactions consume session allowances. Adapters use abort signals, and only the transport layer retries. Endpoint health sends a minimal request to the endpoint being checked. Doctor writes local event metadata and prints a summary. Tests cover request deadlines, shared retry exhaustion and independent endpoint routing. The suite passed 195 tests in 17 files and type checking passed.

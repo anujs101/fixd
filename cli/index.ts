@@ -317,7 +317,20 @@ async function main() {
     }
 }
 
-main().catch((err) => {
+async function launch() {
+    const [command, ...flags] = process.argv.slice(2);
+    if (command === "doctor" && !flags.some(flag => ["--plan", "--help", "-h", "--version", "-v"].includes(flag))) {
+        const { withSessionBudget } = await import("./lib/session-budget.js");
+        return withSessionBudget(main, process.cwd());
+    }
+    if (command === "init" || command === "deploy" || command === "status") {
+        const { withSessionBudget } = await import("./lib/session-budget.js");
+        return withSessionBudget(main);
+    }
+    return main();
+}
+
+launch().catch((err) => {
     error(err.message ?? "unexpected error");
     process.exit(1);
 });

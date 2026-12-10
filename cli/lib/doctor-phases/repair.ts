@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { compareChecks, normalizeChecks, type CheckRun } from "../verification.js";
 import { runDiagnostics } from "../diagnostics.js";
 import { runPluginChecks } from "./verify.js";
@@ -36,7 +37,7 @@ export async function runRepairLoop(
 
   section("repair loop");
   const MAX_ITERATIONS = 3;
-  const appliedPatchHashes = new Set<string>();
+  const attempted = new Set<string>();
   let prevGraphHash = "";
   let stallCount = 0;
   let beforeRepair: CheckRun[] | undefined;
@@ -141,20 +142,14 @@ export async function runRepairLoop(
         const clean = (msg.text ?? "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
         if (!clean.includes("<<<WRITE:") && !clean.includes("<<<EDIT:")) continue;
 
-        // Duplicate detection
-        for (const [, wp] of [...clean.matchAll(/<<<WRITE:\s*([^\n>]+)>>>/g)]) {
-          const target = wp.trim();
-          if (repoFiles.has(target)) {
-            const existing = (readProjectText(projectPath, target) ?? "");
-            const m = clean.match(new RegExp(`<<<WRITE:\\s*${target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}>>>\\s*([\\s\\S]*?)<<<END>>>`, 'i'));
-            if (m?.[1]?.trim() === existing.trim()) { warn(`Skipping duplicate: ${target}`); continue; }
-          }
+        const errorIds = checks.flatMap(check => check.diagnostics.map(diagnostic => diagnostic.id)).sort();
+        const signature = createHash("sha256").update(JSON.stringify([clean, errorIds, fileContents])).digest("hex");
+        if (attempted.has(signature)) {
+          warn("Repair stopped after repeating a proposal against the same observed diagnostics and files.");
+          info(`Investigate the remaining ${remainingErrors} blocking diagnostic(s) before retrying.`);
+          return;
         }
-        for (const [, ep] of [...clean.matchAll(/<<<EDIT:\s*([^\n>]+)>>>/g)]) {
-          const hash = `${ep.trim()}::${clean.slice(0, 100)}`;
-          if (appliedPatchHashes.has(hash)) { warn(`Skipping duplicate edit: ${ep.trim()}`); continue; }
-          appliedPatchHashes.add(hash);
-        }
+        attempted.add(signature);
 
         const results = await proposeAndApply(clean, projectPath, { mode: "approve-set" });
         if (!results.some(result => result.applied)) {

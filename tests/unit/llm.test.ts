@@ -215,3 +215,24 @@ describe("LLM client", () => {
     await expect(collect(askStream("hi", "classify"))).resolves.toEqual([]);
   });
 });
+
+test("endpoint health requests target each supplied endpoint and model", async () => {
+  const { probeEndpoint } = await import("../../cli/lib/llm.js");
+  const original = globalThis.fetch;
+  const requests: Array<{ url: string; model: string; signal: boolean }> = [];
+  try {
+    globalThis.fetch = vi.fn(async (url, options) => {
+      requests.push({ url: String(url), model: JSON.parse(String(options?.body)).model, signal: Boolean(options?.signal) });
+      return jsonResponse({ choices: [{ message: { content: "pong" } }] });
+    });
+    for (const [name, model] of [["one", "first"], ["two", "second"]]) {
+      await probeEndpoint({ name, baseUrl: `https://${name}.test/v1`, compatibility: "openai", models: [model] }, model);
+    }
+    expect(requests).toEqual([
+      { url: "https://one.test/v1/chat/completions", model: "first", signal: true },
+      { url: "https://two.test/v1/chat/completions", model: "second", signal: true },
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

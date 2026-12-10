@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { consumeBudget, event, remainingMs } from "./session-budget.js";
 /**
  * executor.ts — Human-in-the-loop command execution
  *
@@ -158,11 +160,15 @@ export interface CommandResult {
 export async function runCommand(command: string, cwd: string): Promise<CommandResult> {
     const start = Date.now();
     let resolved = "";
+    const actionId = randomUUID();
     try {
+        consumeBudget({ toolCalls: 1 });
         const action = parseCommand(command, cwd);
         resolved = JSON.stringify([action.executable, ...action.args]);
         agentWantsToRun(resolved, "Approved commands may run project code and change files", cwd);
-        if (!(await confirm("run this executable with these arguments?"))) {
+        const approved = await confirm("run this executable with these arguments?");
+        event("command-approval", { actionId, approved });
+        if (!approved) {
             return { command, resolvedCommand: resolved, stdout: "", stderr: "User declined execution",
                 exitCode: 1, durationMs: Date.now() - start };
         }
@@ -171,11 +177,13 @@ export async function runCommand(command: string, cwd: string): Promise<CommandR
         const { stdout, stderr } = await execFileAsync(action.executable, [...action.args], {
             cwd,
             env: commandEnvironment(),
-            timeout,
+            timeout: Math.min(timeout, remainingMs()),
             maxBuffer: 5 * 1024 * 1024,
         });
+        event("command-result", { actionId, exitCode: 0, durationMs: Date.now() - start });
         return { command, resolvedCommand: resolved, stdout: stdout.trim(), stderr: stderr.trim(), exitCode: 0, durationMs: Date.now() - start };
     } catch (err: any) {
+        event("command-result", { actionId, exitCode: typeof err.code === "number" ? err.code : 1, durationMs: Date.now() - start });
         return {
             command,
             resolvedCommand: resolved,

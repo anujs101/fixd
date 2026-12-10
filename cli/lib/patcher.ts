@@ -1,3 +1,4 @@
+import { consumeBudget, event } from "./session-budget.js";
 import { beginJournal, image, replaceFile, restoreJournal, saveJournal, withJournalLock } from "./file-journal.js";
 // ─── fixd patcher ─────────────────────────────────────────────────────────────
 // Parses agent-proposed file operations from structured markers, previews them
@@ -7,7 +8,7 @@ import { beginJournal, image, replaceFile, restoreJournal, saveJournal, withJour
 // Recovery: each approved file batch records before and after images.
 
 import fs from "node:fs/promises";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { projectFile } from "./project-path.js";
 import path from "node:path";
 import { printFix, confirm, success, warn } from "./display.js";
@@ -21,6 +22,25 @@ export type PatchOperation =
     | { op: "rename";  path: string; to: string }
     | { op: "append";  path: string; content: string }
     | { op: "prepend"; path: string; content: string };
+
+function checkedPatch(value: PatchOperation): PatchOperation {
+    if (!value || typeof value !== "object" || typeof value.path !== "string" ||
+        value.path.length === 0 || value.path.length > 4096) throw new Error("Invalid patch target");
+    const text = (field: unknown): field is string => typeof field === "string" && Buffer.byteLength(field) <= 512_000;
+    switch (value.op) {
+        case "edit":
+            if (!text(value.search) || !value.search.trim() || !text(value.replace)) break;
+            return { op: "edit", path: value.path, search: value.search, replace: value.replace };
+        case "rename":
+            if (typeof value.to !== "string" || !value.to || value.to.length > 4096) break;
+            return { op: "rename", path: value.path, to: value.to };
+        case "create": case "append": case "prepend":
+            if (!text(value.content)) break;
+            return { op: value.op, path: value.path, content: value.content };
+        case "delete": return { op: "delete", path: value.path };
+    }
+    throw new Error("Malformed or unsupported patch action");
+}
 
 export interface PatchResult {
     op: PatchOperation["op"];
@@ -463,10 +483,13 @@ export async function applyPatchSet(
     projectRoot: string,
     policy: PatchPolicy = { mode: "approve-each" },
 ): Promise<PatchResult[]> {
-    const operations = ops.map(op => ({ ...op }));
+    const batchId = randomUUID();
+    let operations: PatchOperation[];
     const reject = (op: PatchOperation, error: string, diff = ""): PatchResult =>
         ({ op: op.op, path: op.path, applied: false, diff, error });
 
+    try { operations = ops.map(checkedPatch); }
+    catch (error) { return ops.map(op => reject(op, (error as Error).message)); }
     if (policy.mode === "read-only") return operations.map(op => reject(op, "read-only"));
     if (operations.length === 0) return [];
     if (policy.mode === "approve-each" && operations.length > 1) {
@@ -508,7 +531,9 @@ export async function applyPatchSet(
         const question = policy.mode === "approve-set"
             ? `apply these ${operations.length} reviewed change(s)?`
             : "apply this change?";
-        if (!(await confirm(question))) {
+        const approved = await confirm(question);
+        event("patch-approval", { batchId, approved, actions: operations.length });
+        if (!approved) {
             return prepared.map(({ op, diff }) => reject(op, "declined", diff));
         }
     }
@@ -532,13 +557,18 @@ export async function applyPatchSet(
 }
 
 export async function applyPatch(op: PatchOperation, projectRoot: string): Promise<PatchResult> {
-    return (await applyTransaction([op], projectRoot, async () => true))[0];
+    try {
+        return (await applyTransaction([checkedPatch(op)], projectRoot, async () => true))[0];
+    } catch (error) {
+        return { op: op.op, path: op.path, applied: false, diff: "", error: (error as Error).message };
+    }
 }
 
 async function applyTransaction(ops: PatchOperation[], root: string, unchanged: (index: number) => Promise<boolean>): Promise<PatchResult[]> {
     const rejected = (op: PatchOperation, error: string): PatchResult =>
         ({ op: op.op, path: op.path, applied: false, diff: "", error });
     try {
+        consumeBudget({ repairs: 1, toolCalls: ops.length });
         return await withJournalLock(root, async () => {
             for (const index of ops.keys()) {
                 if (!(await unchanged(index))) return ops.map(op => rejected(op, "File state changed. Review a fresh proposal."));
@@ -551,6 +581,7 @@ async function applyTransaction(ops: PatchOperation[], root: string, unchanged: 
                     : rejected(op, "File state changed. Review a fresh proposal.");
                 if (!result.applied) {
                     await restoreJournal(root, journal);
+                    event("patch-batch", { transaction: journal.id, actions: ops.length, applied: false });
                     clearNormalizedPatchHistory();
                     _sessionCreatedFiles.clear();
                     return ops.map((pending, i) => rejected(pending, i === index
@@ -565,6 +596,7 @@ async function applyTransaction(ops: PatchOperation[], root: string, unchanged: 
             }
             journal.status = "committed";
             await saveJournal(root, journal);
+            event("patch-batch", { transaction: journal.id, actions: results.length, applied: true });
             for (const result of results) success(`applied: ${result.path}`);
             return results;
         });
