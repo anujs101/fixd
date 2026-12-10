@@ -7,7 +7,8 @@ import { redactContext } from "./context-budget.js";
 import { loadConfig } from "./endpoints.js";
 import { commandEnvironment } from "./execution-policy.js";
 import { projectFile, readProjectText } from "./project-path.js";
-import { consumeBudget, remainingMs } from "./session-budget.js";
+import { consumeBudget, event, remainingMs } from "./session-budget.js";
+import { sessionInteraction } from "./session-interaction.js";
 import { normalizeChecks, type CheckRun, type CheckStatus } from "./verification.js";
 
 const CONFIG = ".fixd-checks.json";
@@ -105,6 +106,7 @@ export async function runSemanticChecks(root: string): Promise<CheckRun[]> {
     let endpointKeys: string[] | undefined;
     for (const check of pinned.checks) {
         if (!stillApproved()) return unavailable("Semantic check configuration changed. Review it in a new session.");
+        const started = Date.now();
         try {
             consumeBudget({ toolCalls: 1 });
             await exec(check.executable, check.args, { cwd: root, env: commandEnvironment(), shell: false,
@@ -129,6 +131,9 @@ export async function runSemanticChecks(root: string): Promise<CheckRun[]> {
             results.push({ checker: check.id, status, output, reason: status === "failed"
                 ? `Check exited with status ${failure.code}` : "Check could not complete within execution limits" });
         }
+        if (sessionInteraction()) event("semantic-check", {
+            check: check.id, status: results.at(-1)!.status, durationMs: Date.now() - started,
+        });
     }
     return stillApproved() ? normalize(results) : unavailable("Semantic check configuration changed during verification");
 }

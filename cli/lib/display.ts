@@ -1,3 +1,4 @@
+import { sessionInteraction } from "./session-interaction.js";
 import chalk from "chalk";
 import ora, { type Ora } from "ora";
 import readline from "readline";
@@ -448,6 +449,8 @@ function inputInterface(): readline.Interface {
 }
 
 export function prompt(question: string): Promise<string> {
+    const interaction = sessionInteraction();
+    if (interaction) return interaction.prompt(question);
     return new Promise((resolve) => {
         inputInterface().question(
             `\n  ${C.cyan("?")} ${chalk.bold.white(question)} ${chalk.dim("› ")}`,
@@ -457,6 +460,8 @@ export function prompt(question: string): Promise<string> {
 }
 
 export function confirm(question: string): Promise<boolean> {
+    const interaction = sessionInteraction();
+    if (interaction) return interaction.confirm(question);
     return new Promise((resolve, reject) => {
         const input = inputInterface();
         const declinedOnClose = () => resolve(false);

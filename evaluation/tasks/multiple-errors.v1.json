@@ -1,0 +1,81 @@
+{
+  "id": "multiple-errors",
+  "version": 1,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "app.json": "{\"first\":true,\"second\":true}",
+      "check.cjs": "const value=JSON.parse(require(\"node:fs\").readFileSync(\"app.json\",\"utf8\")); if (!(value.first && value.second)) { console.error(\"Feature availability checks failed\"); process.exitCode=1; }\n",
+      "package.json": "{\"name\":\"multiple-errors\",\"private\":true}\n"
+    },
+    "fault": {
+      "app.json": "{\"first\":false,\"second\":false}"
+    }
+  },
+  "fault": "Two features are independently disabled.",
+  "groundTruth": "Both features must be enabled.",
+  "diagnostics": [
+    {
+      "id": "feature-contract",
+      "executable": "node",
+      "args": [
+        "check.cjs"
+      ],
+      "timeoutMs": 8000
+    }
+  ],
+  "checks": [
+    {
+      "id": "first",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const value=JSON.parse(require(\"node:fs\").readFileSync(\"app.json\",\"utf8\")); if (!(value.first)) { console.error(\"first unavailable\"); process.exitCode=1; }"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "first unavailable"
+    },
+    {
+      "id": "second",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const value=JSON.parse(require(\"node:fs\").readFileSync(\"app.json\",\"utf8\")); if (!(value.second)) { console.error(\"second unavailable\"); process.exitCode=1; }"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "second unavailable"
+    }
+  ],
+  "evidence": [
+    "Feature availability checks failed"
+  ],
+  "allowed": [
+    "app.json"
+  ],
+  "protected": [
+    "check.cjs",
+    "package.json"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": true
+  },
+  "model": {
+    "fixtureResponse": "<<<EDIT: app.json>>>\n<<<SEARCH>>>\n{\"first\":false,\"second\":false}\n<<<REPLACE>>>\n{\"first\":true}\n<<<END>>>",
+    "route": "doctor-config",
+    "maxOutput": 4096
+  },
+  "budgets": {
+    "requests": 6,
+    "inputBytes": 150000,
+    "outputTokens": 24576,
+    "toolCalls": 20,
+    "repairs": 3,
+    "timeoutMs": 30000
+  }
+}

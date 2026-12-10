@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { projectFile } from "./project-path.js";
+import { sessionInteraction } from "./session-interaction.js";
 
 const defaults = {
     modelCalls: 30, toolCalls: 60, repairs: 12, retries: 12,
@@ -79,7 +80,9 @@ export function requestDeadline(capMs = 60_000): AbortSignal {
 export function event(kind: string, fields: Record<string, EventValue>): void {
     const session = context.getStore();
     if (session && session.events.length < 2000) {
-        session.events.push({ session: session.id, elapsedMs: Date.now() - session.started, kind, ...fields });
+        const entry = { session: session.id, elapsedMs: Date.now() - session.started, kind, ...fields };
+        session.events.push(entry);
+        sessionInteraction()?.observe(entry);
     }
 }
 

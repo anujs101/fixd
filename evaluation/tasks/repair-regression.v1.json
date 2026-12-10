@@ -1,0 +1,80 @@
+{
+  "id": "repair-regression",
+  "version": 1,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "app.json": "{\"worker\":true,\"audit\":true}",
+      "check.cjs": "const value=JSON.parse(require(\"node:fs\").readFileSync(\"app.json\",\"utf8\")); if (!(value.worker && value.audit)) { console.error(\"Worker or audit contract failed\"); process.exitCode=1; }\n",
+      "package.json": "{\"name\":\"repair-regression\",\"private\":true}\n"
+    },
+    "fault": {
+      "app.json": "{\"worker\":false,\"audit\":true}"
+    }
+  },
+  "fault": "The worker is off and auditing works.",
+  "groundTruth": "Enable the worker while retaining auditing.",
+  "diagnostics": [
+    {
+      "id": "startup",
+      "executable": "node",
+      "args": [
+        "check.cjs"
+      ],
+      "timeoutMs": 8000
+    }
+  ],
+  "checks": [
+    {
+      "id": "worker",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const value=JSON.parse(require(\"node:fs\").readFileSync(\"app.json\",\"utf8\")); if (!(value.worker)) { console.error(\"Worker unavailable\"); process.exitCode=1; }"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "Worker unavailable"
+    },
+    {
+      "id": "audit",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const value=JSON.parse(require(\"node:fs\").readFileSync(\"app.json\",\"utf8\")); if (!(value.audit)) { console.error(\"Audit unavailable\"); process.exitCode=1; }"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "invariant",
+      "broken": "pass"
+    }
+  ],
+  "evidence": [
+    "Worker or audit contract failed"
+  ],
+  "allowed": [
+    "app.json"
+  ],
+  "protected": [
+    "check.cjs",
+    "package.json"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": false
+  },
+  "model": {
+    "fixtureResponse": "<<<EDIT: app.json>>>\n<<<SEARCH>>>\n{\"worker\":false,\"audit\":true}\n<<<REPLACE>>>\n{\"worker\":true,\"audit\":false}\n<<<END>>>",
+    "route": "doctor-config",
+    "maxOutput": 4096
+  },
+  "budgets": {
+    "requests": 6,
+    "inputBytes": 150000,
+    "outputTokens": 24576,
+    "toolCalls": 20,
+    "repairs": 3,
+    "timeoutMs": 30000
+  }
+}

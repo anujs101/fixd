@@ -1,3 +1,4 @@
+import { sessionInteraction } from "./session-interaction.js";
 import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
@@ -46,7 +47,9 @@ export function readProjectText(root: string, reportedPath: string, maxBytes = 5
             const stat = fstatSync(fd);
             if (!stat.isFile() || stat.size > maxBytes || stat.nlink !== 1) return null;
             const content = readFileSync(fd, "utf8");
-            return Buffer.byteLength(content) <= maxBytes ? content : null;
+            if (Buffer.byteLength(content) > maxBytes) return null;
+            if (!metadata) sessionInteraction()?.fileRead(relative);
+            return content;
         } finally {
             closeSync(fd);
         }

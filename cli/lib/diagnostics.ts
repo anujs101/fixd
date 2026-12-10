@@ -1,3 +1,5 @@
+import { event } from "./session-budget.js";
+import { sessionInteraction } from "./session-interaction.js";
 import { commandEnvironment } from "./execution-policy.js";
 import type { CheckStatus } from "./verification.js";
 /**
@@ -376,6 +378,10 @@ export async function runDiagnostics(projectPath: string): Promise<CheckerResult
         })
     );
 
+    if (sessionInteraction()) for (const result of results) event("legacy-check", {
+        stack: result.stack, status: result.status ?? "unavailable",
+        errors: result.errors.length, warnings: result.warnings.length,
+    });
     return results;
 }
 

@@ -125,6 +125,7 @@ async function fetchWithRetry(
     payload: ChatPayload & { __task: Task },
     retries = 3,
     direct?: { endpoint: Endpoint; model: string },
+    timeoutMs?: number,
 ): Promise<ProviderResponse> {
     const { __task: task, ...body } = payload;
     const config = direct ? undefined : await getConfig();
@@ -149,7 +150,7 @@ async function fetchWithRetry(
     for (let attempt = 1; ; attempt++) {
         consumeBudget({ inputTokensReserved: contextBytes, outputTokensReserved: payload.max_tokens ?? 4096,
             retries: attempt === 1 ? 0 : 1 });
-        const signal = requestDeadline();
+        const signal = requestDeadline(timeoutMs);
         const started = Date.now();
         let res: Response | undefined;
         let failure: { kind: ProviderFailure; retryable: boolean };
@@ -210,13 +211,13 @@ export async function probeEndpoint(endpoint: Endpoint, model: string): Promise<
 
 /** One explicit evaluation request. No preflight, implicit routing, or retry. */
 export async function evaluationCompletion(
-    messages: Message[], task: Task, route: { endpoint: Endpoint; model: string }, maxTokens: number,
+    messages: Message[], task: Task, route: { endpoint: Endpoint; model: string }, maxTokens: number, timeoutMs?: number,
 ) {
     const payload: ChatPayload & { __task: Task } = {
         model: route.model, messages, stream: false, temperature: 0, redirect: "error",
         max_tokens: maxTokens, __task: task,
     };
-    const response = await fetchWithRetry(payload, 1, route);
+    const response = await fetchWithRetry(payload, 1, route, timeoutMs);
     const { content, usage, finishReason } = await readCompletion(response);
     const metric = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
     if (finishReason === "length") throw invalidResponse(response);

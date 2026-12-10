@@ -1,0 +1,67 @@
+{
+  "id": "missing-dependency",
+  "version": 1,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "package.json": "{\"name\":\"sample\",\"scripts\":{\"generate\":\"prisma generate\"},\"devDependencies\":{\"prisma\":\"^6.0.0\"}}",
+      "check.cjs": "const value=JSON.parse(require(\"node:fs\").readFileSync(\"package.json\",\"utf8\")); if (!(value.devDependencies?.prisma || value.dependencies?.prisma)) { console.error(\"Build CLI declaration missing\"); process.exitCode=1; }\n"
+    },
+    "fault": {
+      "package.json": "{\"name\":\"sample\",\"scripts\":{\"generate\":\"prisma generate\"}}"
+    }
+  },
+  "fault": "The generation script is missing its CLI declaration.",
+  "groundTruth": "Declare Prisma without changing the generation script.",
+  "diagnostics": [
+    {
+      "id": "build-contract",
+      "executable": "node",
+      "args": [
+        "check.cjs"
+      ],
+      "timeoutMs": 8000
+    }
+  ],
+  "checks": [
+    {
+      "id": "manifest",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const value=JSON.parse(require(\"node:fs\").readFileSync(\"package.json\",\"utf8\")); if (!(typeof (value.devDependencies?.prisma ?? value.dependencies?.prisma) === \"string\" && value.scripts.generate === \"prisma generate\")) { console.error(\"Missing usable CLI declaration\"); process.exitCode=1; }"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "Missing usable CLI declaration"
+    }
+  ],
+  "evidence": [
+    "Build CLI declaration missing"
+  ],
+  "allowed": [
+    "package.json"
+  ],
+  "protected": [
+    "check.cjs"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": true
+  },
+  "model": {
+    "fixtureResponse": "<<<EDIT: package.json>>>\n<<<SEARCH>>>\n{\"name\":\"sample\",\"scripts\":{\"generate\":\"prisma generate\"}}\n<<<REPLACE>>>\n{\"devDependencies\":{\"prisma\":\"^6.0.0\"}}\n<<<END>>>",
+    "route": "doctor-config",
+    "maxOutput": 4096
+  },
+  "budgets": {
+    "requests": 6,
+    "inputBytes": 150000,
+    "outputTokens": 24576,
+    "toolCalls": 20,
+    "repairs": 3,
+    "timeoutMs": 30000
+  }
+}

@@ -1,3 +1,5 @@
+import { event } from "../session-budget.js";
+import { sessionInteraction } from "../session-interaction.js";
 import { runSemanticChecks } from "../semantic-checks.js";
 import { discoverStack } from "../discovery.js";
 import { filterByStack } from "../checker-loader.js";
@@ -13,13 +15,18 @@ export async function runPluginChecks(
     plugins: CheckerPlugin[],
     typescriptResult?: CheckerResult,
 ): Promise<CheckerResult[]> {
-    return Promise.all(plugins.map(async plugin => {
+    const results = await Promise.all(plugins.map(async plugin => {
         if (plugin.id === "typescript" && typescriptResult) return typescriptResult;
         return plugin.check(projectPath).catch(() => ({
             checker: plugin.id, category: plugin.category, passed: false, skipped: false,
             status: "error" as const, skipReason: "Checker execution failed", errors: [], warnings: [], durationMs: 0,
         }));
     }));
+    if (sessionInteraction()) for (const result of results) event("plugin-check", {
+        check: result.checker, status: result.status ?? (result.skipped ? "skipped" : result.passed ? "passed" : "failed"),
+        errors: result.errors.length, warnings: result.warnings.length,
+    });
+    return results;
 }
 
 export function scannerCheck(root: string, issues: DetectedIssue[] | null): CheckRun[] {

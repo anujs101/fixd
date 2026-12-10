@@ -1,3 +1,4 @@
+import { sessionInteraction } from "./session-interaction.js";
 import { randomUUID } from "node:crypto";
 import { consumeBudget, event, remainingMs } from "./session-budget.js";
 /**
@@ -167,6 +168,11 @@ export async function runCommand(command: string, cwd: string): Promise<CommandR
         consumeBudget({ toolCalls: 1 });
         const action = parseCommand(command, cwd);
         resolved = JSON.stringify([action.executable, ...action.args]);
+        const interaction = sessionInteraction();
+        if (interaction && !interaction.allowCommand(action.executable, action.args)) {
+            return { command, resolvedCommand: resolved, stdout: "", stderr: "Action is outside the session policy",
+                exitCode: 1, durationMs: Date.now() - start };
+        }
         agentWantsToRun(resolved, "Approved commands may run project code and change files", cwd);
         const approved = await confirm("run this executable with these arguments?");
         event("command-approval", { actionId, approved });

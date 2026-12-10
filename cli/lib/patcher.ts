@@ -1,3 +1,4 @@
+import { sessionInteraction } from "./session-interaction.js";
 import { consumeBudget, event } from "./session-budget.js";
 import { beginJournal, image, replaceFile, restoreJournal, saveJournal, withJournalLock } from "./file-journal.js";
 // ─── fixd patcher ─────────────────────────────────────────────────────────────
@@ -490,6 +491,9 @@ export async function applyPatchSet(
 
     try { operations = ops.map(checkedPatch); }
     catch (error) { return ops.map(op => reject(op, (error as Error).message)); }
+    const interaction = sessionInteraction();
+    if (interaction && !interaction.allowPatch(operations.map(op => ({ op: op.op, files: targets(op) }))))
+        return operations.map(op => reject(op, "Action is outside the session policy"));
     if (policy.mode === "read-only") return operations.map(op => reject(op, "read-only"));
     if (operations.length === 0) return [];
     if (policy.mode === "approve-each" && operations.length > 1) {
