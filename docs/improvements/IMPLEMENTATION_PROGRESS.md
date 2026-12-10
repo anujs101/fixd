@@ -23,3 +23,7 @@ The patcher prepares a before image for every affected file and both rename endp
 ## Offline plan
 
 Both plan entry points now stop after static manifest, environment, dependency and Dockerfile checks. They skip preflight, project subprocesses and project memory. Real CLI subprocess tests use a temporary project and home, detect a plugin-only problem and verify both directory listings. An initial run timed out because display imported an eager readline interface. Lazy initialization removed that dependency. The full suite then passed 188 tests in 15 files and CLI type checking passed.
+
+## Diagnostic verification
+
+Legacy and plugin findings now normalize into execution status and stable diagnostic identities. Repair and interactive patch verification compare before and after observations. The previous working-tree verifier's node-count behavior was superseded by the requested identity comparison. The graph's independent working-tree changes remain unstaged. The first suite run caught an inaccurate child-process mock contract that the previous parser-based pass condition masked. Capturing the callback exit and streams explicitly restored the contract. The full suite then passed 192 tests in 16 files and CLI type checking passed.

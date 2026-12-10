@@ -22,7 +22,7 @@ const depsChecker: CheckerPlugin = {
       return {
         checker: "dependencies", category: "deps", passed: true,
         errors: [], warnings: [], skipped: true,
-        skipReason: "No package.json found", durationMs: Date.now() - start,
+        status: "not-applicable", skipReason: "No package.json found", durationMs: Date.now() - start,
       };
     }
 

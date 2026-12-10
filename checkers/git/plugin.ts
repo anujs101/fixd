@@ -22,7 +22,7 @@ const gitChecker: CheckerPlugin = {
       return {
         checker: "git", category: "vcs", passed: true,
         errors: [], warnings: [], skipped: true,
-        skipReason: "Not a git repository", durationMs: Date.now() - start,
+        status: "not-applicable", skipReason: "Not a git repository", durationMs: Date.now() - start,
       };
     }
 

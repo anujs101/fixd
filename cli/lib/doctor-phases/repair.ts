@@ -1,3 +1,6 @@
+import { compareChecks, normalizeChecks, type CheckRun } from "../verification.js";
+import { runDiagnostics } from "../diagnostics.js";
+import { runPluginChecks } from "./verify.js";
 import { readProjectText } from "../project-path.js";
 // ─── Phase 5: Repository-Driven Repair Loop ─────────────────────────────────
 // Iterative fix+verify. Every iteration starts from current filesystem state.
@@ -36,6 +39,7 @@ export async function runRepairLoop(
   const appliedPatchHashes = new Set<string>();
   let prevGraphHash = "";
   let stallCount = 0;
+  let beforeRepair: CheckRun[] | undefined;
 
   for (let iter = 1; iter <= MAX_ITERATIONS; iter++) {
     const verifySpinner = spin(`repair iteration ${iter}/${MAX_ITERATIONS}...`);
@@ -64,25 +68,22 @@ export async function runRepairLoop(
 
     // Re-run checkers
     const activePlugins = filterByStack(allPlugins, currentMemory.knownStack as any);
-    const freshResults = await Promise.all(
-      activePlugins.map(p => p.check(projectPath).catch((err: Error) => ({
-        checker: p.id, category: p.category, passed: false,
-        errors: [{ file: undefined, line: undefined, col: undefined, code: "CHECKER_ERROR", severity: "error" as const, message: err.message, raw: err.message }],
-        warnings: [], skipped: true, skipReason: err.message, durationMs: 0,
-      })))
-    );
+    const [freshResults, legacy] = await Promise.all([
+      runPluginChecks(projectPath, activePlugins), runDiagnostics(projectPath),
+    ]);
+    const checks = [...normalizeChecks(projectPath, "plugin", freshResults),
+      ...normalizeChecks(projectPath, "legacy", legacy)];
     const freshGraph = buildIssueGraph(freshResults, activePlugins);
     verifySpinner.stop();
 
-    const remainingErrors = freshGraph.rootCauses.filter(n => n.severity === "HIGH").length;
-    const remainingTotal = freshGraph.rootCauses.length;
-
-    if (remainingTotal === 0) {
-      success(`repair iteration ${iter}: all checkers pass — project is clean`);
-      checkerResults = freshResults;
-      checkerGraph = freshGraph;
-      break;
+    const remainingErrors = checks.flatMap(check => check.diagnostics).filter(d => d.severity === "error").length;
+    const remainingTotal = checks.flatMap(check => check.diagnostics).length;
+    const verification = beforeRepair && compareChecks(beforeRepair, checks);
+    if (verification) {
+      info(`Repair verification: ${verification.outcome} (${verification.resolved.length} resolved, ${verification.introduced.length} introduced)`);
+      if (verification.outcome === "REGRESSION" || verification.outcome === "INCONCLUSIVE" || verification.outcome === "FIXED") break;
     }
+    if (remainingErrors === 0) break;
 
     // Loop detection
     const graphHash = JSON.stringify(freshGraph.rootCauses.map(n => n.id).sort());
@@ -160,6 +161,7 @@ export async function runRepairLoop(
           for (const result of results) warn(`Repair did not apply ${result.path}: ${result.error}`);
           return;
         }
+        beforeRepair = checks;
       }
     }
 

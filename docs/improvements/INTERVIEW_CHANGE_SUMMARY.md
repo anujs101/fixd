@@ -31,3 +31,9 @@ Interview question: Why does rollback compare the current state to the recorded 
 The earlier plan gate ran after memory and diagnostics and could omit plugin-only issues. Plan now uses a dedicated static-check path and exits before preflight, model calls and subprocesses. Two CLI tests confirm static evidence and no added project or home state. A sandboxed simulation could cover compiler diagnostics in the future. The current plan explicitly leaves executable checks to doctor.
 
 Interview question: Why does the placement of a consent gate matter as much as the prompt text?
+
+## Verification
+
+The old count-based oracle could subtract a fixed error and add a regression without noticing. The new comparison uses checker, source, location, code, severity, message and duplicate occurrence. A regression test replaces one error with another while holding the total constant. Other cases cover repeated diagnostics and unavailable checks. The trade-off is sensitivity to diagnostics moving between lines. Semantic behavior still requires independent tests.
+
+Interview question: What should a verifier conclude if a compiler that previously reported an error is skipped after the change?

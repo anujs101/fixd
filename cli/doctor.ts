@@ -1,3 +1,5 @@
+import { compareChecks } from "./lib/verification.js";
+import type { CheckerPlugin } from "./lib/checker-types.js";
 import { runReadOnlyPlan } from "./lib/doctor-phases/plan.js";
 import { readProjectText } from "./lib/project-path.js";
 // ─── fixd doctor — Diagnostic Orchestrator ──────────────────────────────────
@@ -8,9 +10,6 @@ import { readProjectText } from "./lib/project-path.js";
 // Phase 6   → inline below  (interactive chat with agenticTurn)
 
 import chalk from "chalk";
-import path from "node:path";
-import fs from "node:fs";
-import { execa } from "execa";
 import { sendMessage, disconnect, setActiveProject, primeContext } from "./lib/agent.js";
 import { proposeAndApply, resetBackupSession, clearNormalizedPatchHistory } from "./lib/patcher.js";
 import { readRelevantFiles } from "./lib/projectReader.js";
@@ -24,12 +23,11 @@ import {
     formatDocsForPrompt, scoreDocRelevance, type LibraryDoc,
 } from "./lib/context7.js";
 import { exploreProject, diagnoseWithAgent, synthesizeDiagnosis } from "./lib/sub-agents.js";
-import { scanProject } from "../src/actions/scanFiles.js";
-import { detectIssues, type DetectedIssue } from "../src/actions/fixEnv.js";
+import type { DetectedIssue } from "../src/actions/fixEnv.js";
 import { extractPendingCommands, runCommand, formatResultForAgent } from "./lib/executor.js";
 import { runCheckerPhase } from "./lib/doctor-phases/checkers.js";
 import { runRepairLoop } from "./lib/doctor-phases/repair.js";
-import { verifyAfterFix } from "./lib/doctor-phases/verify.js";
+import { captureVerification, verifyAfterFix } from "./lib/doctor-phases/verify.js";
 import {
     printHeader, agentSays, printCommandResult,
     spin, section, info, warn, success, printIssue, printFix,
@@ -137,7 +135,7 @@ async function runLLMAnalysis(
 
 // ─── Phase 6: Chat mode + agenticTurn ──────────────────────────────────────
 
-interface Hypothesis { claim: string; fix: string; outcome: "resolved" | "no_change" | "regression" | "pending"; issuesBefore: number; issuesAfter: number; timestamp: string; }
+interface Hypothesis { claim: string; fix: string; outcome: "resolved" | "no_change" | "regression" | "pending" | "partial" | "inconclusive"; issuesBefore: number; issuesAfter: number; timestamp: string; }
 interface SessionState { hypotheses: Hypothesis[]; currentDepth: number; totalFixAttempts: number; startTime: string; }
 
 function makeSessionState(): SessionState { return { hypotheses: [], currentDepth: 0, totalFixAttempts: 0, startTime: new Date().toISOString() }; }
@@ -199,51 +197,12 @@ function generateStuckReport(state: SessionState, remaining: DetectedIssue[]): s
     ].join("\n");
 }
 
-async function computeFixOutcome(projectRoot: string, issuesBefore: DetectedIssue[]): Promise<{ outcome: "resolved" | "no_change" | "regression"; delta: number; newIssues: DetectedIssue[] }> {
-    const newScan = await scanProject(projectRoot).catch(() => null);
-    const baseIssues = newScan ? detectIssues(newScan, projectRoot) : issuesBefore;
-
-    // Also count TS errors from tsc --noEmit so TS fix outcomes are visible.
-    // detectIssues() only covers PORT_CONFLICT and NODE_VERSION_MISMATCH —
-    // without this, every TS fix reports "NO CHANGE" in the agenticTurn loop.
-    let tsErrorCount = 0;
-    try {
-        const tscBin = path.join(projectRoot, "node_modules", ".bin", "tsc");
-        const tsc = fs.existsSync(tscBin) ? tscBin : "tsc";
-        const { stdout, stderr } = await execa(tsc, ["--noEmit"], {
-            cwd: projectRoot, reject: false, timeout: 30_000,
-        });
-        const out = (stdout ?? "") + "\n" + (stderr ?? "");
-        const tsRe = /^[^(\n]+\(\d+,\d+\):\s+error\s+TS\d+:/gm;
-        const matches = out.match(tsRe);
-        tsErrorCount = matches ? matches.length : 0;
-    } catch {
-        // tsc unavailable — don't affect outcome
-    }
-
-    // Merge: base issues + TS errors counted as synthetic DetectedIssue entries
-    const totalBefore = issuesBefore.length + (issuesBefore.some(i => i.type.includes("TYPESCRIPT") || i.type.includes("TS")) ? 0 : 0);
-    // We can't easily know the before-count of TS errors, so use a simpler heuristic:
-    // If tsErrorCount is 0 and the fix touched a .d.ts or tsconfig file, count it as progress.
-    const newIssues = [...baseIssues];
-    const delta = issuesBefore.length - baseIssues.length + (tsErrorCount === 0 && issuesBefore.length === baseIssues.length ? 0 : 0);
-    // Simplified: use total before/after by injecting TS error count
-    const effectiveBefore = issuesBefore.length;
-    const effectiveAfter = baseIssues.length + tsErrorCount;
-    const effectiveDelta = effectiveBefore - effectiveAfter;
-
-    return {
-        outcome: effectiveDelta > 0 ? "resolved" : effectiveDelta < 0 ? "regression" : "no_change",
-        delta: effectiveDelta,
-        newIssues,
-    };
-}
-
 async function agenticTurn(
     userMessage: string, projectRoot: string, depth: number, state: SessionState,
     alreadyRan: Set<string>, projectLibraries: string[], sessionLog: string[],
     sessionChangedFiles: string[], detectedIssues: DetectedIssue[] = [],
     currentMemory?: ProjectMemory,
+    plugins?: CheckerPlugin[],
 ): Promise<void> {
     state.currentDepth = depth;
     if (depth >= 6) { section("FIXD Could Not Fully Resolve"); agentSays(generateStuckReport(state, detectedIssues)); return; }
@@ -287,6 +246,7 @@ async function agenticTurn(
         if (depth === 0) sessionLog.push(`agent: ${clean}`);
 
         const issuesBefore = [...detectedIssues];
+        const before = clean.includes("<<<") ? await captureVerification(projectRoot, plugins ?? [], plugins ? undefined : issuesBefore) : null;
         const patches = await proposeAndApply(clean, projectRoot, { mode: "approve-each" });
         const applied = patches.filter(p => p.applied);
         const rejected = patches.filter(p => !p.applied);
@@ -302,14 +262,20 @@ async function agenticTurn(
             const instruction = isDedup
               ? "Form a different hypothesis."
               : "Fix the reported problem and re-propose the same edit.";
-            await agenticTurn(`[Patch rejected: ${rejectionReasons}]. ${instruction}`, projectRoot, depth + 1, state, alreadyRan, projectLibraries, sessionLog, sessionChangedFiles, detectedIssues, currentMemory);
+            await agenticTurn(`[Patch rejected: ${rejectionReasons}]. ${instruction}`, projectRoot, depth + 1, state, alreadyRan, projectLibraries, sessionLog, sessionChangedFiles, detectedIssues, currentMemory, plugins);
             return;
         }
 
         if (applied.length > 0) {
             state.totalFixAttempts++;
             for (const p of applied) sessionChangedFiles.push(p.path);
-            const { outcome, delta, newIssues } = await computeFixOutcome(projectRoot, issuesBefore);
+            const after = await captureVerification(projectRoot, plugins ?? []);
+            const verification = compareChecks(before?.checks ?? [], after.checks);
+            const outcome = verification.outcome === "FIXED" ? "resolved"
+                : verification.outcome === "REGRESSION" ? "regression"
+                : verification.outcome === "PARTIALLY_FIXED" ? "partial"
+                : verification.outcome === "INCONCLUSIVE" ? "inconclusive" : "no_change";
+            const newIssues = after.issues;
             const claim = clean.split("\n").find((l: string) => l.trim()) ?? "(no hypothesis)";
             state.hypotheses.push({ claim: claim.slice(0, 100), fix: applied.map(p => p.path).join(", "), outcome, issuesBefore: issuesBefore.length, issuesAfter: newIssues.length, timestamp: new Date().toISOString() });
 
@@ -321,10 +287,11 @@ async function agenticTurn(
             }
 
             const escalation = outcome === "no_change" ? detectEscalation(state.hypotheses, newIssues) : "";
-            const msg = outcome === "resolved" ? `[Fix Outcome: FIXED — ${Math.abs(delta)} resolved]` :
-                outcome === "no_change" ? `[Fix Outcome: NO CHANGE]\n${formatHypothesesBlock(state.hypotheses)}\n${escalation || "Try different approach."}` :
-                    `[Fix Outcome: REGRESSION — ${Math.abs(delta)} new issues]\nReassess.`;
-            await agenticTurn(msg, projectRoot, depth + 1, state, alreadyRan, projectLibraries, sessionLog, sessionChangedFiles, newIssues, currentMemory);
+            const verdict = verification.outcome.replaceAll("_", " ");
+            const msg = `[Fix Outcome: ${verdict} — ${verification.resolved.length} resolved, ${verification.introduced.length} introduced]`
+                + (verification.incomplete.length ? ` Incomplete checks: ${verification.incomplete.join(", ")}.` : "")
+                + (escalation ? `\n${escalation}` : "");
+            await agenticTurn(msg, projectRoot, depth + 1, state, alreadyRan, projectLibraries, sessionLog, sessionChangedFiles, newIssues, currentMemory, plugins);
             return;
         }
 
@@ -334,7 +301,7 @@ async function agenticTurn(
             alreadyRan.add(cmd.command);
             const r2 = await runCommand(cmd.command, projectRoot);
             printCommandResult(r2);
-            await agenticTurn(formatResultForAgent(r2), projectRoot, depth + 1, state, alreadyRan, projectLibraries, sessionLog, sessionChangedFiles, detectedIssues, currentMemory);
+            await agenticTurn(formatResultForAgent(r2), projectRoot, depth + 1, state, alreadyRan, projectLibraries, sessionLog, sessionChangedFiles, detectedIssues, currentMemory, plugins);
             return;
         }
     }
@@ -357,7 +324,7 @@ export async function runDoctor(cwd?: string, fast = false, plan = false) {
     const sessionChangedFiles: string[] = [];
 
     // ── Phase 1+2: Scan + detect issues ────────────────────────────────
-    const scanResult = await _runScanPhase(projectPath, currentMemory);
+    const scanResult = await _runScanPhase(projectPath, currentMemory, plugins);
     currentMemory = scanResult.currentMemory;
     const { scan, projectLibraries, issues, knownTypes, diagContext } = scanResult;
 
@@ -383,8 +350,6 @@ export async function runDoctor(cwd?: string, fast = false, plan = false) {
     console.log();
 
     const chatState = makeSessionState();
-    let prevRootCauseCount = checkerPhase.checkerGraph?.rootCauses.length ?? 0;
-    let chatStallCount = 0;
 
     while (true) {
         const input = await prompt("you");
@@ -407,35 +372,20 @@ export async function runDoctor(cwd?: string, fast = false, plan = false) {
             message = `${parts.join("\n")}\n\n${input}`;
         }
 
-        await agenticTurn(message, projectPath, 0, chatState, new Set(), projectLibraries, sessionLog, sessionChangedFiles, issues, currentMemory);
+        const attemptsBefore = chatState.totalFixAttempts;
+        await agenticTurn(message, projectPath, 0, chatState, new Set(), projectLibraries, sessionLog, sessionChangedFiles, issues, currentMemory, checkerPhase.allPlugins);
 
-        // Step 4: Re-run checkers after each turn where patches may have been applied
-        if (checkerPhase.allPlugins.length > 0 && chatState.hypotheses.length > 0) {
-            const verifyResult = await verifyAfterFix(projectPath, checkerPhase.allPlugins, currentMemory, prevRootCauseCount);
-            currentMemory = verifyResult.currentMemory;
-            const newCount = verifyResult.remainingTotal;
-
-            // Stall detection: no progress after 3 turns
-            if (newCount > 0 && newCount >= prevRootCauseCount) {
-                chatStallCount++;
-                if (chatStallCount >= 3) {
-                    warn("Chat mode: no progress after 3 turns. The same issues persist.");
-                    info("Consider running `fixd doctor --fast` for a fresh analysis, or check the issues manually.");
-                    chatStallCount = 0; // reset — let user continue if they want
-                }
-            } else if (newCount < prevRootCauseCount) {
-                chatStallCount = 0; // progress made
-            }
-
-            prevRootCauseCount = newCount;
+        if (checkerPhase.allPlugins.length && chatState.totalFixAttempts > attemptsBefore) {
+            const observation = await verifyAfterFix(projectPath, checkerPhase.allPlugins, currentMemory);
+            currentMemory = observation.currentMemory;
         }
     }
     closePrompt();
 
     currentMemory = await summarizeSession(currentMemory, sessionLog.join("\n"), sessionChangedFiles);
-    await saveMemory(currentMemory);
+    await saveMemory(currentMemory, plugins);
     bye();
     disconnect();
 }
 
-export const __doctorTest = { makeSessionState, formatHypothesesBlock, generateStuckReport, computeFixOutcome, agenticTurn };
+export const __doctorTest = { makeSessionState, formatHypothesesBlock, generateStuckReport, agenticTurn };

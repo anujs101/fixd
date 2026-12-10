@@ -330,7 +330,7 @@ const typescriptChecker: CheckerPlugin = {
     if (!tsc) return {
       checker: "typescript", category: "compile",
       passed: true, errors: [], warnings, skipped: true,
-      skipReason: "tsc not installed", durationMs: Date.now() - start,
+      status: "unavailable", skipReason: "tsc not installed", durationMs: Date.now() - start,
     };
     try {
       const { stdout, stderr, exitCode } = await execa(tsc, ["--noEmit"], {
@@ -339,20 +339,19 @@ const typescriptChecker: CheckerPlugin = {
       const parsed = parseTsc(stdout ?? "", stderr ?? "", projectPath);
       const enriched = await enrichTs7016Errors(parsed, projectPath);
       const errors = enriched.filter(e => e.severity === "error");
-      // Pass/fail based on actual errors found, not exit code.
-      // tsc may exit non-zero for tsconfig warnings that don't produce parseable errors.
       return {
         checker: "typescript", category: "compile",
-        passed: errors.length === 0,
+        passed: exitCode === 0 && errors.length === 0,
+        status: exitCode !== 0 && errors.length === 0 ? "error" : errors.length ? "failed" : "passed",
         errors: enriched.filter(e => e.severity === "error"),
-        warnings: enriched.filter(e => e.severity !== "error"),
+        warnings: [...warnings, ...enriched.filter(e => e.severity !== "error")],
         skipped: false, durationMs: Date.now() - start,
       };
     } catch {
       return {
         checker: "typescript", category: "compile", passed: true,
         errors: [], warnings: [], skipped: true,
-        skipReason: "tsc execution failed", durationMs: Date.now() - start,
+        status: "error", skipReason: "tsc execution failed", durationMs: Date.now() - start,
       };
     }
   },

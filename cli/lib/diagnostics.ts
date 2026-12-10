@@ -1,3 +1,4 @@
+import type { CheckStatus } from "./verification.js";
 /**
  * diagnostics.ts — Stack-aware project diagnostics
  *
@@ -18,9 +19,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { exec } from "node:child_process";
-import { promisify } from "node:util";
 
-const execAsync = promisify(exec);
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -37,6 +36,7 @@ export interface ParsedError {
 export interface CheckerResult {
     checker: string;           // e.g. "tsc --noEmit"
     stack: string;             // e.g. "TypeScript", "Rust"
+    status?: CheckStatus;
     passed: boolean;
     errors: ParsedError[];
     warnings: ParsedError[];
@@ -276,14 +276,14 @@ const STACK_CHECKERS: StackChecker[] = [
     {
         stack: "Java (Maven)",
         indicators: ["pom.xml"],
-        command: "mvn compile -q 2>&1 | tail -50",
+        command: "mvn compile -q",
         parseOutput: parseGeneric,
         timeout: 120_000,
     },
     {
         stack: "Kotlin/Java (Gradle)",
         indicators: ["build.gradle", "build.gradle.kts", "settings.gradle"],
-        command: "gradle check --quiet 2>&1 | tail -50",
+        command: "gradle check --quiet",
         parseOutput: parseGeneric,
         timeout: 120_000,
     },
@@ -292,16 +292,15 @@ const STACK_CHECKERS: StackChecker[] = [
 // ─── Stack detection ──────────────────────────────────────────────────────────
 
 async function executeCommand(command: string, cwd: string, timeout: number): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-    try {
-        const { stdout, stderr } = await execAsync(command, { cwd, timeout, maxBuffer: 5 * 1024 * 1024 });
-        return { stdout: stdout.trim(), stderr: stderr.trim(), exitCode: 0 };
-    } catch (err: any) {
-        return {
-            stdout: (err.stdout ?? "").trim(),
-            stderr: (err.stderr ?? err.message ?? "").trim(),
-            exitCode: typeof err.code === "number" ? err.code : 1,
-        };
-    }
+    return new Promise(resolve => {
+        exec(command, { cwd, timeout, maxBuffer: 5 * 1024 * 1024 }, (error, stdout, stderr) => {
+            resolve({
+                stdout: (stdout ?? "").trim(),
+                stderr: (stderr || error?.message || "").trim(),
+                exitCode: !error ? 0 : typeof error.code === "number" ? error.code : 1,
+            });
+        });
+    });
 }
 
 function detectApplicableCheckers(projectPath: string): StackChecker[] {
@@ -338,6 +337,7 @@ export async function runDiagnostics(projectPath: string): Promise<CheckerResult
         // Fallback: nothing detected, return a single "no stack found" entry
         return [{
             checker: "none",
+            status: "not-applicable",
             stack: "Unknown",
             passed: true,
             errors: [],
@@ -371,6 +371,7 @@ export async function runDiagnostics(projectPath: string): Promise<CheckerResult
                     passed: true,
                     errors: [], warnings: [],
                     skipped: true,
+                    status: "unavailable",
                     skipReason: `Tool not installed (tried: ${allCommands.join(", ")})`,
                     durationMs: Date.now() - start,
                 };
@@ -383,7 +384,8 @@ export async function runDiagnostics(projectPath: string): Promise<CheckerResult
             return {
                 checker: checker.command,
                 stack: checker.stack,
-                passed: errors.length === 0,
+                passed: lastResult.exitCode === 0 && errors.length === 0,
+                status: lastResult.exitCode !== 0 && errors.length === 0 ? "error" : errors.length ? "failed" : "passed",
                 errors,
                 warnings,
                 skipped: false,

@@ -22,7 +22,7 @@ const dockerChecker: CheckerPlugin = {
       return {
         checker: "docker", category: "container", passed: true,
         errors: [], warnings: [], skipped: true,
-        skipReason: "No Dockerfile found", durationMs: Date.now() - start,
+        status: "not-applicable", skipReason: "No Dockerfile found", durationMs: Date.now() - start,
       };
     }
 

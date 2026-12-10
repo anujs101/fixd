@@ -66,10 +66,17 @@ describe("diagnostics engine", () => {
     expect(await runDiagnostics(tmpDir)).toMatchObject([{ stack: "Go", checker: "go vet ./...", passed: true, errors: [] }]);
   });
 
+  test("an unparseable nonzero exit is an execution error", async () => {
+    writeFileSync(join(tmpDir, "tsconfig.json"), "{}", "utf-8");
+    setCommand("node_modules/.bin/tsc --noEmit", "", "tool failed", 2);
+    expect(await runDiagnostics(tmpDir)).toMatchObject([{ passed: false, status: "error", errors: [] }]);
+  });
+
   test("no indicator files returns skipped unknown result", async () => {
     const result = await runDiagnostics(tmpDir);
     expect(result).toEqual([{
       checker: "none",
+      status: "not-applicable",
       stack: "Unknown",
       passed: true,
       errors: [],
