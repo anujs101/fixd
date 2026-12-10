@@ -440,14 +440,16 @@ export function printCommandResult(result: { command: string; stdout: string; st
 
 // ─── Prompt ───────────────────────────────────────────────────────────────────
 
-const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-});
+let rl: readline.Interface | undefined;
+
+function inputInterface(): readline.Interface {
+    if (!rl) rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    return rl;
+}
 
 export function prompt(question: string): Promise<string> {
     return new Promise((resolve) => {
-        rl.question(
+        inputInterface().question(
             `\n  ${C.cyan("?")} ${chalk.bold.white(question)} ${chalk.dim("› ")}`,
             (answer) => resolve(answer.trim())
         );
@@ -456,7 +458,7 @@ export function prompt(question: string): Promise<string> {
 
 export function confirm(question: string): Promise<boolean> {
     return new Promise((resolve) => {
-        rl.question(
+        inputInterface().question(
             `\n  ${C.cyan("?")} ${chalk.bold.white(question)} ${chalk.dim("(y/n) › ")}`,
             (answer) => resolve(answer.trim().toLowerCase().startsWith("y"))
         );
@@ -464,7 +466,8 @@ export function confirm(question: string): Promise<boolean> {
 }
 
 export function closePrompt() {
-    rl.close();
+    rl?.close();
+    rl = undefined;
 }
 
 // ─── Goodbye ──────────────────────────────────────────────────────────────────

@@ -43,10 +43,10 @@ function printHelp() {
         `    ${chalk.cyan("fixd doctor --fast")}   ${chalk.dim("single-agent mode (faster, no parallel sub-agents)")}`
     );
     console.log(
-        `    ${chalk.cyan("fixd doctor --plan")}   ${chalk.dim("show diagnosis and fix plan before applying any changes")}`
+        `    ${chalk.cyan("fixd doctor --plan")}   ${chalk.dim("inspect project files without executing tools or writing files")}`
     );
     console.log(
-        `    ${chalk.cyan("fixd plan")}            ${chalk.dim("diagnose project, preview fix plan, confirm before applying anything")}`
+        `    ${chalk.cyan("fixd plan")}            ${chalk.dim("inspect project files without executing tools or writing files")}`
     );
     console.log(
         `    ${chalk.cyan("fixd init")}            ${chalk.dim("scaffold a new project from scratch")}`
@@ -266,9 +266,13 @@ async function main() {
 
     switch (command) {
         case "doctor": {
+            if (flags.includes("--plan")) {
+                await runDoctor(false, true);
+                break;
+            }
             checkForUpdate().catch(() => {});
             if (!(await preflight())) break;
-            await runDoctor(flags.includes("--fast"), flags.includes("--plan"));
+            await runDoctor(flags.includes("--fast"));
             break;
         }
         case "init": {
@@ -294,9 +298,7 @@ async function main() {
             break;
         }
         case "plan": {
-            if (!(await preflight())) break;
-            // plan = doctor --plan --fast (show diagnosis without auto-applying)
-            await runDoctor(true, true);
+            await runDoctor(false, true);
             break;
         }
         case "undo": {

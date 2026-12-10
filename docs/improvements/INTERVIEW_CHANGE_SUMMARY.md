@@ -25,3 +25,9 @@ Interview question: What can canonical validation establish, and what guarantee 
 Old backups could overwrite the original file or miss newly created files and rename destinations. The file transaction captures original content once per batch, records after images, restores a failed batch, and checks for conflicts before undo. Tests cover restoration after a later action fails, undo of several operation types, intervening edits and incomplete-state detection. A Git snapshot is an alternative, with different behavior for untracked files and working trees. The journal covers only the latest transaction and incomplete states require inspection.
 
 Interview question: Why does rollback compare the current state to the recorded after image before restoring the original?
+
+## Read-only plan
+
+The earlier plan gate ran after memory and diagnostics and could omit plugin-only issues. Plan now uses a dedicated static-check path and exits before preflight, model calls and subprocesses. Two CLI tests confirm static evidence and no added project or home state. A sandboxed simulation could cover compiler diagnostics in the future. The current plan explicitly leaves executable checks to doctor.
+
+Interview question: Why does the placement of a consent gate matter as much as the prompt text?

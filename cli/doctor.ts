@@ -1,3 +1,4 @@
+import { runReadOnlyPlan } from "./lib/doctor-phases/plan.js";
 import { readProjectText } from "./lib/project-path.js";
 // ─── fixd doctor — Diagnostic Orchestrator ──────────────────────────────────
 // Phase 1+2 → scan.ts       (project scan + issue detection)
@@ -32,7 +33,7 @@ import { verifyAfterFix } from "./lib/doctor-phases/verify.js";
 import {
     printHeader, agentSays, printCommandResult,
     spin, section, info, warn, success, printIssue, printFix,
-    prompt, confirm, closePrompt, bye,
+    prompt, closePrompt, bye,
 } from "./lib/display.js";
 
 import { buildScanContext, runScanPhase as _runScanPhase } from "./lib/doctor-phases/scan.js";
@@ -343,6 +344,7 @@ async function agenticTurn(
 
 export async function runDoctor(cwd?: string, fast = false, plan = false) {
     const projectPath = cwd ?? process.cwd();
+    if (plan) return runReadOnlyPlan(projectPath);
     resetBackupSession();
     clearNormalizedPatchHistory();
     setActiveProject(projectPath);
@@ -357,7 +359,7 @@ export async function runDoctor(cwd?: string, fast = false, plan = false) {
     // ── Phase 1+2: Scan + detect issues ────────────────────────────────
     const scanResult = await _runScanPhase(projectPath, currentMemory);
     currentMemory = scanResult.currentMemory;
-    const { scan, projectLibraries, issues, autoFixable, manual, knownTypes, diagContext } = scanResult;
+    const { scan, projectLibraries, issues, knownTypes, diagContext } = scanResult;
 
     // ── Phase 3: Checker orchestration ──────────────────────────────────
     const checkerPhase = await runCheckerPhase(projectPath, scanResult);
@@ -370,16 +372,6 @@ export async function runDoctor(cwd?: string, fast = false, plan = false) {
 
     // ── Phase 4: LLM analysis ──────────────────────────────────────────
     await runLLMAnalysis(projectPath, fast, scanContext, issueList, knownTypes, checkerPhase.checkerContext);
-
-    // ── Plan mode gate ──────────────────────────────────────────────────
-    if (plan) {
-        section("plan mode — review before applying");
-        console.log(); info("Diagnosis complete. No changes have been applied yet."); console.log();
-        if (autoFixable.length > 0) { info(chalk.bold("Auto-fixable:")); for (const i of autoFixable) console.log(`  ${chalk.green("✔")} ${i.type}: ${chalk.dim(i.description)}`); console.log(); }
-        if (manual.length > 0) { info(chalk.bold("Manual:")); for (const i of manual) console.log(`  ${chalk.yellow("⚠")} ${i.type}: ${chalk.dim(i.description)}`); console.log(); }
-        if (autoFixable.length === 0 && manual.length === 0) { success("No issues found."); closePrompt(); bye(); disconnect(); return; }
-        if (!(await confirm("proceed? (apply fixes and enter chat mode)"))) { info("Exiting."); closePrompt(); await saveMemory(currentMemory); bye(); disconnect(); return; }
-    }
 
     // ── Phase 5: Repair loop ───────────────────────────────────────────
     await runRepairLoop(projectPath, checkerPhase, scanResult);

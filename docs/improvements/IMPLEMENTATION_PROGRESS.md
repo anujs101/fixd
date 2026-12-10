@@ -19,3 +19,7 @@ Project file paths now reject traversal, linked components, nonregular targets a
 ## File transaction journal
 
 The patcher prepares a before image for every affected file and both rename endpoints before mutation. The latest transaction records changes, mode bits and explicit applying/committed/restoring/rolled-back state. Undo refuses conflicting user edits and reports incomplete transactions. Tests now cover automatic rollback on a later patch failure, restoration across creation/deletion/rename, and conflict/incomplete behavior. Default suite passed 186 tests in 14 files, and CLI type checking passed.
+
+## Offline plan
+
+Both plan entry points now stop after static manifest, environment, dependency and Dockerfile checks. They skip preflight, project subprocesses and project memory. Real CLI subprocess tests use a temporary project and home, detect a plugin-only problem and verify both directory listings. An initial run timed out because display imported an eager readline interface. Lazy initialization removed that dependency. The full suite then passed 188 tests in 15 files and CLI type checking passed.
