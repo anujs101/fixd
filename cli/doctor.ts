@@ -1,3 +1,4 @@
+import { sessionStopReason } from "./lib/session-budget.js";
 import { rememberVerifiedRepair } from "./lib/verified-memory.js";
 import { compareChecks } from "./lib/verification.js";
 import type { CheckerPlugin } from "./lib/checker-types.js";
@@ -205,6 +206,8 @@ async function agenticTurn(
     currentMemory?: ProjectMemory,
     plugins?: CheckerPlugin[],
 ): Promise<void> {
+    const stop = sessionStopReason();
+    if (stop) { warn(stop); return; }
     state.currentDepth = depth;
     if (depth >= 6) { section("FIXD Could Not Fully Resolve"); agentSays(generateStuckReport(state, detectedIssues)); return; }
     if (depth === 4) userMessage = `[SESSION PRESSURE: 2 attempts remaining. ${state.totalFixAttempts} fixes tried. Make ONE surgical fix.]\n${userMessage}`;
@@ -302,9 +305,16 @@ async function agenticTurn(
         const pending = extractPendingCommands(textNoPatches, alreadyRan);
         for (const cmd of pending) {
             alreadyRan.add(cmd.command);
+            const beforeCommand = plugins ? await captureVerification(projectRoot, plugins) : null;
             const r2 = await runCommand(cmd.command, projectRoot);
             printCommandResult(r2);
-            await agenticTurn(formatResultForAgent(r2), projectRoot, depth + 1, state, alreadyRan, projectLibraries, sessionLog, sessionChangedFiles, detectedIssues, currentMemory, plugins);
+            let commandObservation = formatResultForAgent(r2);
+            if (beforeCommand && r2.executed) {
+                const afterCommand = await captureVerification(projectRoot, plugins ?? []);
+                const checked = compareChecks(beforeCommand.checks, afterCommand.checks);
+                commandObservation += `\nCommand verification: ${checked.outcome} (${checked.resolved.length} resolved, ${checked.introduced.length} introduced).`;
+            }
+            await agenticTurn(commandObservation, projectRoot, depth + 1, state, alreadyRan, projectLibraries, sessionLog, sessionChangedFiles, detectedIssues, currentMemory, plugins);
             return;
         }
     }
@@ -327,7 +337,7 @@ export async function runDoctor(cwd?: string, fast = false, plan = false) {
     const sessionChangedFiles: string[] = [];
 
     // ── Phase 1+2: Scan + detect issues ────────────────────────────────
-    const scanResult = await _runScanPhase(projectPath, currentMemory, plugins);
+    const scanResult = await _runScanPhase(projectPath, currentMemory);
     currentMemory = scanResult.currentMemory;
     const { scan, projectLibraries, issues, knownTypes, diagContext } = scanResult;
 
@@ -355,6 +365,8 @@ export async function runDoctor(cwd?: string, fast = false, plan = false) {
     const chatState = makeSessionState();
 
     while (true) {
+        const stop = sessionStopReason();
+        if (stop) { warn(stop); break; }
         const input = await prompt("you");
         if (!input) continue;
         if (["exit", "quit", "q", ":q"].includes(input.toLowerCase())) break;
@@ -388,7 +400,7 @@ export async function runDoctor(cwd?: string, fast = false, plan = false) {
     closePrompt();
 
     currentMemory = await summarizeSession(currentMemory, sessionLog.join("\n"), sessionChangedFiles);
-    await saveMemory(currentMemory, plugins);
+    await saveMemory(currentMemory);
     bye();
     disconnect();
 }

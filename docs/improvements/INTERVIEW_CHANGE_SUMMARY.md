@@ -57,3 +57,9 @@ Previously, project instructions entered the system message and a large newest m
 Memory adds records only when comparable checker evidence yields FIXED. A record identifies the original diagnostic, affected files, checker provenance and dependency signature. Tests verify that inconclusive fixes are excluded and dependency changes invalidate recall. The record summarizes the operation rather than retaining executable patch text. No benefit from memory or Context7 has been established in a controlled model experiment.
 
 Interview question: Which constraints belong in the privileged prompt, and which must be enforced by application code regardless of what that prompt says?
+
+## Regression recovery
+
+Automatic repair now offers to restore the approved batch when an otherwise comparable check introduces a new blocker. Undo verifies that the displayed transaction is still current and that its after images match disk. The integration test drives the approval, repair, introduced diagnostic and restoration through the actual patcher and journal. Arbitrary command effects remain outside the recovery scope.
+
+Interview question: What state should survive a crash between a file mutation and recording its after image?

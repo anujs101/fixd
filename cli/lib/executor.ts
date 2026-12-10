@@ -155,12 +155,14 @@ export interface CommandResult {
     stderr: string;
     exitCode: number;
     durationMs: number;
+    executed?: boolean;
 }
 
 export async function runCommand(command: string, cwd: string): Promise<CommandResult> {
     const start = Date.now();
     let resolved = "";
     const actionId = randomUUID();
+    let executed = false;
     try {
         consumeBudget({ toolCalls: 1 });
         const action = parseCommand(command, cwd);
@@ -174,18 +176,21 @@ export async function runCommand(command: string, cwd: string): Promise<CommandR
         }
         const configured = Number(process.env.FIXD_COMMAND_TIMEOUT ?? "120000");
         const timeout = Number.isSafeInteger(configured) && configured > 0 ? configured : 120_000;
+        const deadline = Math.min(timeout, remainingMs());
+        executed = true;
         const { stdout, stderr } = await execFileAsync(action.executable, [...action.args], {
             cwd,
             env: commandEnvironment(),
-            timeout: Math.min(timeout, remainingMs()),
+            timeout: deadline,
             maxBuffer: 5 * 1024 * 1024,
         });
         event("command-result", { actionId, exitCode: 0, durationMs: Date.now() - start });
-        return { command, resolvedCommand: resolved, stdout: stdout.trim(), stderr: stderr.trim(), exitCode: 0, durationMs: Date.now() - start };
+        return { command, resolvedCommand: resolved, stdout: stdout.trim(), stderr: stderr.trim(), exitCode: 0, executed, durationMs: Date.now() - start };
     } catch (err: any) {
         event("command-result", { actionId, exitCode: typeof err.code === "number" ? err.code : 1, durationMs: Date.now() - start });
         return {
             command,
+            executed,
             resolvedCommand: resolved,
             stdout: (err.stdout ?? "").trim(),
             stderr: (err.stderr ?? err.message ?? "").trim(),

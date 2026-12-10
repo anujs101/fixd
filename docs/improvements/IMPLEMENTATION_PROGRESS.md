@@ -41,3 +41,13 @@ The separately invoked evaluation uses three checked-in cases and scores the rea
 Context assembly budgets privileged instructions, recent conversation, project evidence, request and reserved output. It rejects oversized requests explicitly. Repository guidance and memory now enter as untrusted evidence and known credential forms are redacted. An initial large-message test exposed slow credential-pattern matching. The URL matcher now bounds the scheme and username and anchors its search to a word boundary. The corrected suite passed 195 tests in 18 files, type checking and offline evaluation passed.
 
 Context7 now queries selected known library IDs consistently and keys its cache by library, sanitized topic and requested size. Verified repair records are separate from legacy notes. Only a FIXED outcome with resolved checker evidence adds a record. Dependency changes invalidate recall and init no longer marks scaffolding as a verified repair.
+
+## Regression recovery and final verification
+
+Repair offers rollback when comparable checks observe an introduced blocker. The restore prompt is tied to that journal ID and refuses conflicts. The integration test exercises approval, the real mutation, a new checker error and user-confirmed restore. Chat compares diagnostics across executed commands as well as patches. Budget exhaustion terminates repair and chat at their next loop boundary.
+
+Final working-tree checks: 196 passed in 18 default files, CLI type checking passed, offline evaluator passed, and the tracked diff passed whitespace checks. The staged snapshot is checked separately so the local commits do not depend on the user's prior edits.
+
+Remaining work: the offline runner uses scripted proposals. Live evaluation, deterministic versus live routed comparisons and model cascading are pending. Production semantic checks are not yet project-configurable. Provider error categories and streaming usage normalization are incomplete. Command/tool budgets do not provide a hard deadline for human input or all legacy checkers. Automatic recovery after process interruption is deliberately replaced by visible journal state and manual inspection. No acceptance, paid inference or deployment was run.
+
+The first staged-only checkout exposed two extra arguments in the committed doctor path that the working-tree overlay had obscured. They were removed from the index and verification was repeated in a fresh checkout of the index. The final staged-only snapshot passed all 196 default tests, CLI type checking and offline evaluation. The preexisting issue graph file still matches its audit fingerprint. Doctor and repair retain unstaged user changes where they do not conflict with the new interfaces.

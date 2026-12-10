@@ -67,6 +67,11 @@ export function remainingMs(): number {
     return remaining;
 }
 
+export function sessionStopReason(): string | null {
+    try { consumeBudget({}); return null; }
+    catch (error) { return (error as Error).message; }
+}
+
 export function requestDeadline(capMs = 60_000): AbortSignal {
     return AbortSignal.timeout(Math.min(capMs, remainingMs()));
 }

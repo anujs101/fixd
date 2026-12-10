@@ -17,6 +17,8 @@ vi.mock("../../cli/lib/agent.js", () => ({
 }));
 vi.mock("../../cli/lib/display.js", () => ({
     confirm: vi.fn(),
+    closePrompt: vi.fn(),
+    printHeader: vi.fn(),
     printFix: vi.fn(),
     section: vi.fn(),
     info: vi.fn(),
@@ -37,15 +39,16 @@ beforeEach(async () => {
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
-async function runFixture() {
+async function runFixture(regresses = false) {
     const plugin: CheckerPlugin = {
         id: "fixture", name: "fixture", category: "compile", requires: [],
         priority: 1, canAutoFix: true, description: "check the intended fixture text",
         async check() {
-            const passed = await readFile(file, "utf8") === "after";
+            const changed = await readFile(file, "utf8") === "after";
+            const passed = changed && !regresses;
             return {
                 checker: "fixture", category: "compile", passed, skipped: false, durationMs: 0,
-                errors: passed ? [] : [{ file: "sample.ts", severity: "error", message: "Wrong fixture text", raw: "" }],
+                errors: passed ? [] : [{ file: "sample.ts", severity: "error", message: changed ? "New fixture error" : "Wrong fixture text", raw: "" }],
                 warnings: [],
             };
         },
@@ -81,4 +84,12 @@ test("the reviewed batch expires if a file changes while approval is pending", a
     await runFixture();
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(await readFile(file, "utf8")).toBe("user edit");
+});
+
+
+test("repair offers guarded rollback for an independently observed regression", async () => {
+    vi.mocked(confirm).mockResolvedValue(true);
+    await runFixture(true);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(await readFile(file, "utf8")).toBe("before");
 });

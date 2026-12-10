@@ -1,3 +1,6 @@
+import { sessionStopReason } from "../session-budget.js";
+import { loadJournal } from "../file-journal.js";
+import { runUndo } from "../../undo.js";
 import { rememberVerifiedRepair } from "../verified-memory.js";
 import { createHash } from "node:crypto";
 import { compareChecks, normalizeChecks, type CheckRun } from "../verification.js";
@@ -43,8 +46,11 @@ export async function runRepairLoop(
   let stallCount = 0;
   let beforeRepair: CheckRun[] | undefined;
   let patchedFiles: string[] = [];
+  let reviewedTransaction: string | undefined;
 
   for (let iter = 1; iter <= MAX_ITERATIONS; iter++) {
+    const stop = sessionStopReason();
+    if (stop) { warn(stop); break; }
     const verifySpinner = spin(`repair iteration ${iter}/${MAX_ITERATIONS}...`);
 
     // Refresh state from filesystem
@@ -87,6 +93,10 @@ export async function runRepairLoop(
       if (verification.outcome === "FIXED") {
         await rememberVerifiedRepair(projectPath, verification.outcome, verification.resolved, patchedFiles)
           .catch(() => warn("Could not persist verified repair evidence"));
+      }
+      if (verification.outcome === "REGRESSION" && reviewedTransaction) {
+        warn("Verification found a regression. Review whether to restore the last repair batch.");
+        await runUndo(projectPath, reviewedTransaction);
       }
       if (verification.outcome === "REGRESSION" || verification.outcome === "INCONCLUSIVE" || verification.outcome === "FIXED") break;
     }
@@ -164,6 +174,7 @@ export async function runRepairLoop(
         }
         beforeRepair = checks;
         patchedFiles = results.filter(result => result.applied).map(result => result.path);
+        reviewedTransaction = (await loadJournal(projectPath).catch(() => null))?.id;
       }
     }
 

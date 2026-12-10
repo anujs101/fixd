@@ -1,11 +1,14 @@
 import { loadJournal, restoreJournal, withJournalLock } from "./lib/file-journal.js";
 import { printHeader, info, warn, success, confirm, closePrompt } from "./lib/display.js";
 
-export async function runUndo(): Promise<void> {
-    const root = process.cwd();
+export async function runUndo(root = process.cwd(), expectedId?: string): Promise<void> {
     printHeader("undo");
     try {
         const reviewed = await loadJournal(root);
+        if (expectedId && reviewed?.id !== expectedId) {
+            warn("The repair transaction changed. Inspect the journal before restoring.");
+            return;
+        }
         if (!reviewed || reviewed.status === "rolled-back") {
             info("No completed file transaction to undo.");
             return;
@@ -27,6 +30,6 @@ export async function runUndo(): Promise<void> {
     } catch (error) {
         warn((error as Error).message);
     } finally {
-        closePrompt();
+        if (!expectedId) closePrompt();
     }
 }
