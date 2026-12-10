@@ -7,6 +7,7 @@
 //           every write, enabling `fixd undo` to restore them.
 
 import fs from "node:fs/promises";
+import { createHash } from "node:crypto";
 import fsSync from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -32,12 +33,12 @@ export interface PatchResult {
     error?: string;
 }
 
-export interface ApplyOptions {
-    autoApprove?: boolean;
-    confirmEach?: boolean;
-    confirmAll?: boolean;
-    onPreview?: (diff: string, op: PatchOperation) => Promise<boolean>;
-}
+export type PatchPolicy =
+    | { mode: "read-only" }
+    | { mode: "preview" }
+    | { mode: "approve-each" }
+    | { mode: "approve-set" }
+    | { mode: "automatic"; scope: "new-files" };
 
 export interface ParseResult {
     operations: PatchOperation[];
@@ -202,10 +203,18 @@ export async function previewPatch(op: PatchOperation, projectRoot: string): Pro
     try {
         switch (op.op) {
             case "create": {
-                return prefixLines(op.content.split("\n"), "+ ");
+                const original = await fs.readFile(abs, "utf-8").catch(() => null);
+                const added = prefixLines(op.content.split("\n"), "+ ");
+                return original === null ? added : `${prefixLines(original.split("\n"), "- ")}\n${added}`;
             }
             case "edit": {
                 const original = await fs.readFile(abs, "utf-8").catch(() => "");
+                if (op.path.endsWith(".json")) {
+                    try {
+                        const current = JSON.parse(original);
+                        return generateJsonDiff(current, deepMerge(current, JSON.parse(op.replace)));
+                    } catch { /* Show the literal edit when it is not a JSON merge. */ }
+                }
                 return contextDiff(original, op.search, op.replace);
             }
             case "delete": {
@@ -568,63 +577,112 @@ export async function applyPatch(op: PatchOperation, projectRoot: string): Promi
 
 // ─── Apply patch set ──────────────────────────────────────────────────────────
 
+function targets(op: PatchOperation): string[] {
+    return op.op === "rename" ? [op.path, op.to] : [op.path];
+}
+
+async function fileState(root: string, relative: string): Promise<string | null> {
+    const absolute = path.resolve(root, relative);
+    if (assertWithinRoot(absolute, root, relative) || absolute === path.resolve(root)) {
+        throw new Error("Patch target must be a file inside the project");
+    }
+    try {
+        const stat = await fs.lstat(absolute);
+        if (!stat.isFile()) throw new Error("Patch target is not a regular file");
+        const bytes = await fs.readFile(absolute);
+        return [stat.dev, stat.ino, stat.mode, createHash("sha256").update(bytes).digest("hex")].join(":");
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw error;
+    }
+}
+
 export async function applyPatchSet(
     ops: PatchOperation[],
     projectRoot: string,
-    options: ApplyOptions = {}
+    policy: PatchPolicy = { mode: "approve-each" },
 ): Promise<PatchResult[]> {
-    const results: PatchResult[] = [];
-    if (ops.length === 0) return results;
+    const operations = ops.map(op => ({ ...op }));
+    const reject = (op: PatchOperation, error: string, diff = ""): PatchResult =>
+        ({ op: op.op, path: op.path, applied: false, diff, error });
 
-    const { autoApprove, confirmAll, onPreview } = options;
-    const confirmEach = options.confirmEach ?? (!autoApprove && !confirmAll);
-
-    if (confirmAll) {
-        console.log();
-        for (const op of ops) {
-            const diff = await previewPatch(op, projectRoot);
-            printFix(`${op.op}: ${op.path}`, diff);
-        }
-        const go = await confirm(`apply all ${ops.length} change(s)?`);
-        if (!go) {
-            for (const op of ops) {
-                results.push({ op: op.op, path: op.path, applied: false, diff: "", error: "declined" });
-            }
-            return results;
-        }
-        for (const op of ops) {
-            const r = await applyPatch(op, projectRoot);
-            results.push(r);
-        }
+    if (policy.mode === "read-only") return operations.map(op => reject(op, "read-only"));
+    if (operations.length === 0) return [];
+    if (policy.mode === "approve-each" && operations.length > 1) {
+        const results: PatchResult[] = [];
+        for (const op of operations) results.push(...await applyPatchSet([op], projectRoot, policy));
         return results;
     }
 
-    for (const op of ops) {
-        const diff = await previewPatch(op, projectRoot);
-
-        let approved = autoApprove ?? false;
-
-        if (!approved && onPreview) {
-            approved = await onPreview(diff, op);
-        } else if (!approved && confirmEach) {
-            printFix(`${op.op}: ${op.path}`, diff);
-            approved = await confirm("apply this change?");
+    let prepared: Array<{ op: PatchOperation; files: string[]; states: Array<string | null>; diff: string }>;
+    try {
+        const seen = new Set<string>();
+        prepared = [];
+        for (const op of operations) {
+            const files = targets(op);
+            for (const file of files) {
+                const key = path.resolve(projectRoot, file);
+                if (seen.has(key)) throw new Error("Overlapping actions require separate approvals");
+                seen.add(key);
+            }
+            const states = await Promise.all(files.map(file => fileState(projectRoot, file)));
+            if (policy.mode === "automatic" &&
+                (op.op !== "create" || states[0] !== null)) {
+                throw new Error("Automatic scaffolding only permits creating new files");
+            }
+            const diff = await previewPatch(op, projectRoot);
+            prepared.push({ op, files, states, diff });
         }
-
-        if (!approved) {
-            results.push({ op: op.op, path: op.path, applied: false, diff, error: "declined" });
-            continue;
-        }
-
-        const r = await applyPatch(op, projectRoot);
-        if (r.applied) {
-            success(`applied: ${op.path}`);
-        } else if (r.error) {
-            warn(`skipped ${op.path}: ${r.error}`);
-        }
-        results.push(r);
+    } catch (error) {
+        return operations.map(op => reject(op, (error as Error).message));
     }
 
+    if (policy.mode !== "automatic") {
+        for (const { op, diff } of prepared) printFix(`${op.op}: ${op.path}`, diff);
+    }
+    if (policy.mode === "preview") {
+        return prepared.map(({ op, diff }) => reject(op, "preview-only", diff));
+    }
+    if (policy.mode !== "automatic") {
+        const question = policy.mode === "approve-set"
+            ? `apply these ${operations.length} reviewed change(s)?`
+            : "apply this change?";
+        if (!(await confirm(question))) {
+            return prepared.map(({ op, diff }) => reject(op, "declined", diff));
+        }
+    }
+
+    async function unchanged(item: typeof prepared[number]): Promise<boolean> {
+        try {
+            const current = await Promise.all(item.files.map(file => fileState(projectRoot, file)));
+            return current.every((state, index) => state === item.states[index]);
+        } catch {
+            return false;
+        }
+    }
+
+    for (const item of prepared) {
+        if (!(await unchanged(item))) {
+            return prepared.map(({ op, diff }) => reject(op, "File state changed. Review a fresh proposal.", diff));
+        }
+    }
+
+    const results: PatchResult[] = [];
+    for (const item of prepared) {
+        const { op, diff } = item;
+        const result = await unchanged(item)
+            ? await applyPatch(op, projectRoot)
+            : reject(op, "File state changed. Review a fresh proposal.", diff);
+        results.push(result);
+        if (result.applied) success(`applied: ${op.path}`);
+        else {
+            warn(`skipped ${op.path}: ${result.error}`);
+            for (const pending of prepared.slice(results.length)) {
+                results.push(reject(pending.op, "Earlier action failed", pending.diff));
+            }
+            break;
+        }
+    }
     return results;
 }
 
@@ -668,11 +726,11 @@ export async function extractPatchesFromResponse(
 export async function proposeAndApply(
     agentText: string,
     projectRoot: string,
-    options: ApplyOptions = { confirmEach: true }
+    policy: PatchPolicy = { mode: "approve-each" }
 ): Promise<PatchResult[]> {
     const ops = await extractPatchesFromResponse(agentText, projectRoot);
     if (ops.length === 0) return [];
-    return applyPatchSet(ops, projectRoot, options);
+    return applyPatchSet(ops, projectRoot, policy);
 }
 
 // ─── resetBackupSession — call at the start of each command ──────────────────

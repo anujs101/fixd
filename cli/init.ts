@@ -479,7 +479,7 @@ export async function runInit(useDefaults = false) {
     // ── Write files ───────────────────────────────────────────────────────────
 
     section("writing files");
-    const results = await proposeAndApply(normalised, projectDir, { autoApprove: true });
+    const results = await proposeAndApply(normalised, projectDir, useDefaults ? { mode: "automatic", scope: "new-files" } : { mode: "approve-set" });
     const written  = results.filter((r) => r.applied);
     const failed   = results.filter((r) => !r.applied);
 

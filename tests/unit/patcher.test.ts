@@ -83,7 +83,7 @@ describe("proposeAndApply and applyPatch", () => {
   afterEach(() => cleanupDir(tmpDir));
 
   test("WRITE creates a new file", async () => {
-    const result = await proposeAndApply("<<<WRITE: src/foo.ts>>>\nhello\n<<<END>>>", tmpDir, { autoApprove: true });
+    const result = await proposeAndApply("<<<WRITE: src/foo.ts>>>\nhello\n<<<END>>>", tmpDir, { mode: "approve-set" });
     expect(result[0].applied).toBe(true);
     expect(readFileSync(join(tmpDir, "src/foo.ts"), "utf-8")).toBe("hello");
   });
@@ -91,13 +91,13 @@ describe("proposeAndApply and applyPatch", () => {
   test("WRITE overwrites existing file", async () => {
     mkdirSync(join(tmpDir, "src"), { recursive: true });
     writeFileSync(join(tmpDir, "src/foo.ts"), "old", "utf-8");
-    await proposeAndApply("<<<WRITE: src/foo.ts>>>\nnew\n<<<END>>>", tmpDir, { autoApprove: true });
+    await proposeAndApply("<<<WRITE: src/foo.ts>>>\nnew\n<<<END>>>", tmpDir, { mode: "approve-set" });
     expect(readFileSync(join(tmpDir, "src/foo.ts"), "utf-8")).toBe("new");
   });
 
   test("EDIT replaces matching text", async () => {
     writeFileSync(join(tmpDir, "file.ts"), "before\nconst x = 1;\nafter\n", "utf-8");
-    const result = await proposeAndApply("<<<EDIT: file.ts>>>\n<<<SEARCH>>>\nconst x = 1;\n<<<REPLACE>>>\nconst x = 2;\n<<<END>>>", tmpDir, { autoApprove: true });
+    const result = await proposeAndApply("<<<EDIT: file.ts>>>\n<<<SEARCH>>>\nconst x = 1;\n<<<REPLACE>>>\nconst x = 2;\n<<<END>>>", tmpDir, { mode: "approve-set" });
     expect(result[0].applied).toBe(true);
     expect(readFileSync(join(tmpDir, "file.ts"), "utf-8")).toBe("before\nconst x = 2;\nafter\n");
   });
@@ -119,19 +119,19 @@ describe("proposeAndApply and applyPatch", () => {
 
   test("DELETE removes file", async () => {
     writeFileSync(join(tmpDir, "old.ts"), "old", "utf-8");
-    const result = await proposeAndApply("<<<DELETE: old.ts>>>", tmpDir, { autoApprove: true });
+    const result = await proposeAndApply("<<<DELETE: old.ts>>>", tmpDir, { mode: "approve-set" });
     expect(result[0].applied).toBe(true);
     expect(existsSync(join(tmpDir, "old.ts"))).toBe(false);
   });
 
   test("DELETE on non-existent file is skipped before apply", async () => {
-    const result = await proposeAndApply("<<<DELETE: old.ts>>>", tmpDir, { autoApprove: true });
+    const result = await proposeAndApply("<<<DELETE: old.ts>>>", tmpDir, { mode: "approve-set" });
     expect(result).toEqual([]);
   });
 
   test("RENAME moves file", async () => {
     writeFileSync(join(tmpDir, "old.ts"), "old", "utf-8");
-    const result = await proposeAndApply("<<<RENAME: old.ts -> new.ts>>>", tmpDir, { autoApprove: true });
+    const result = await proposeAndApply("<<<RENAME: old.ts -> new.ts>>>", tmpDir, { mode: "approve-set" });
     expect(result[0].applied).toBe(true);
     expect(readFileSync(join(tmpDir, "new.ts"), "utf-8")).toBe("old");
     expect(existsSync(join(tmpDir, "old.ts"))).toBe(false);
@@ -161,7 +161,7 @@ describe("proposeAndApply and applyPatch", () => {
   test("backup session contains all files from one apply call", async () => {
     writeFileSync(join(tmpDir, "a.ts"), "a1", "utf-8");
     writeFileSync(join(tmpDir, "b.ts"), "b1", "utf-8");
-    await proposeAndApply("<<<WRITE: a.ts>>>\na2\n<<<END>>>\n<<<WRITE: b.ts>>>\nb2\n<<<END>>>", tmpDir, { autoApprove: true });
+    await proposeAndApply("<<<WRITE: a.ts>>>\na2\n<<<END>>>\n<<<WRITE: b.ts>>>\nb2\n<<<END>>>", tmpDir, { mode: "approve-set" });
     const lastBackup = readFileSync(join(tmpDir, ".fixd/last-backup"), "utf-8").trim();
     expect(readFileSync(join(lastBackup, "a.ts"), "utf-8")).toBe("a1");
     expect(readFileSync(join(lastBackup, "b.ts"), "utf-8")).toBe("b1");

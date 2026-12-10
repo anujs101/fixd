@@ -286,7 +286,7 @@ async function agenticTurn(
         if (depth === 0) sessionLog.push(`agent: ${clean}`);
 
         const issuesBefore = [...detectedIssues];
-        const patches = await proposeAndApply(clean, projectRoot, { confirmEach: true });
+        const patches = await proposeAndApply(clean, projectRoot, { mode: "approve-each" });
         const applied = patches.filter(p => p.applied);
         const rejected = patches.filter(p => !p.applied);
 

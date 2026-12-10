@@ -155,7 +155,11 @@ export async function runRepairLoop(
           appliedPatchHashes.add(hash);
         }
 
-        await proposeAndApply(clean, projectPath, { confirmEach: false });
+        const results = await proposeAndApply(clean, projectPath, { mode: "approve-set" });
+        if (!results.some(result => result.applied)) {
+          for (const result of results) warn(`Repair did not apply ${result.path}: ${result.error}`);
+          return;
+        }
       }
     }
 

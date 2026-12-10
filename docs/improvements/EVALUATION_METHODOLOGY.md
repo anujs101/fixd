@@ -1,0 +1,3 @@
+# Evaluation methodology
+
+Proposed protocol: version clean fixtures and injected faults, verify the clean baseline and expected fault, then run a candidate in a disposable workspace. Score it with independent semantic assertions, required check execution and a file scope comparison. Mark experiments invalid if prerequisites or baseline checks fail. Report verified repair success and regressions over valid trials and diagnosis accuracy over valid labeled trials. Report attempts, latency and measured or estimated tokens separately. Pin provider configuration and use explicit opt-in budgets for live trials.
