@@ -4,16 +4,22 @@ import { filterByStack } from "../checker-loader.js";
 import { buildIssueGraph } from "../issue-graph.js";
 import { runDiagnostics } from "../diagnostics.js";
 import { normalizeChecks, type CheckRun } from "../verification.js";
-import { updateFromScan, type ProjectMemory } from "../memory.js";
 import { scanProject } from "../../../src/actions/scanFiles.js";
 import { detectIssues, type DetectedIssue } from "../../../src/actions/fixEnv.js";
 import type { CheckerPlugin, CheckerResult } from "../checker-types.js";
 
-export async function runPluginChecks(projectPath: string, plugins: CheckerPlugin[]): Promise<CheckerResult[]> {
-    return Promise.all(plugins.map(plugin => plugin.check(projectPath).catch(() => ({
-        checker: plugin.id, category: plugin.category, passed: false, skipped: false,
-        status: "error" as const, skipReason: "Checker execution failed", errors: [], warnings: [], durationMs: 0,
-    }))));
+export async function runPluginChecks(
+    projectPath: string,
+    plugins: CheckerPlugin[],
+    typescriptResult?: CheckerResult,
+): Promise<CheckerResult[]> {
+    return Promise.all(plugins.map(async plugin => {
+        if (plugin.id === "typescript" && typescriptResult) return typescriptResult;
+        return plugin.check(projectPath).catch(() => ({
+            checker: plugin.id, category: plugin.category, passed: false, skipped: false,
+            status: "error" as const, skipReason: "Checker execution failed", errors: [], warnings: [], durationMs: 0,
+        }));
+    }));
 }
 
 export function scannerCheck(root: string, issues: DetectedIssue[] | null): CheckRun[] {
@@ -47,13 +53,5 @@ export async function captureVerification(projectPath: string, allPlugins: Check
         issues: issues ?? [],
         graph: buildIssueGraph(results, activePlugins),
         scan,
-    };
-}
-
-export async function verifyAfterFix(projectPath: string, plugins: CheckerPlugin[], memory: ProjectMemory) {
-    const observation = await captureVerification(projectPath, plugins);
-    return {
-        ...observation,
-        currentMemory: observation.scan ? updateFromScan(memory, observation.scan) : memory,
     };
 }

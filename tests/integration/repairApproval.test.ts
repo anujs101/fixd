@@ -1,14 +1,17 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runRepairLoop } from "../../cli/lib/doctor-phases/repair.js";
+import { runScanPhase } from "../../cli/lib/doctor-phases/scan.js";
+import { runCheckerPhase } from "../../cli/lib/doctor-phases/checkers.js";
 import { buildIssueGraph } from "../../cli/lib/issue-graph.js";
 import { loadMemory } from "../../cli/lib/memory.js";
 import { scanProject } from "../../src/actions/scanFiles.js";
 import { clearNormalizedPatchHistory, resetBackupSession } from "../../cli/lib/patcher.js";
 import type { CheckerPlugin } from "../../cli/lib/checker-types.js";
-import { confirm } from "../../cli/lib/display.js";
+import { confirm, info } from "../../cli/lib/display.js";
 
 vi.mock("../../cli/lib/agent.js", () => ({
     sendMessage: async () => [{ text: "<<<EDIT: sample.ts>>>\n<<<SEARCH>>>\nbefore\n<<<REPLACE>>>\nafter\n<<<END>>>" }],
@@ -20,6 +23,7 @@ vi.mock("../../cli/lib/display.js", () => ({
     closePrompt: vi.fn(),
     printHeader: vi.fn(),
     printFix: vi.fn(),
+    printIssue: vi.fn(),
     section: vi.fn(),
     info: vi.fn(),
     warn: vi.fn(),
@@ -56,10 +60,12 @@ async function runFixture(regresses = false) {
     const currentMemory = await loadMemory(root);
     const scan = await scanProject(root);
     const checkerResults = [await plugin.check(root)];
+    const knownStack = { signals: {}, detectedAt: "", projectHash: "" };
     await runRepairLoop(root, {
         allPlugins: [plugin], checkerResults, checkerGraph: buildIssueGraph(checkerResults, [plugin]),
-        checkerContext: "", knownStack: { signals: {}, detectedAt: "", projectHash: "" }, currentMemory,
-    }, { currentMemory, scan, projectLibraries: [], issues: [], autoFixable: [], manual: [], knownTypes: new Set(), diagContext: "" });
+        checkerContext: "", knownStack, currentMemory,
+    }, { currentMemory, scan, projectLibraries: [], issues: [], autoFixable: [], manual: [], knownTypes: new Set(),
+        diagContext: "", knownStack });
 }
 
 test("repair previews and applies an approved patch through the real patcher", async () => {
@@ -92,4 +98,31 @@ test("repair offers guarded rollback for an independently observed regression", 
     await runFixture(true);
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(await readFile(file, "utf8")).toBe("before");
+});
+
+test("doctor runs the real TypeScript compiler once before repair and once after", async () => {
+    const binDir = path.join(root, "node_modules", ".bin");
+    await mkdir(binDir, { recursive: true });
+    await writeFile(path.join(root, "tsconfig.json"), '{"compilerOptions":{"strict":true,"pretty":true,"types":[]},"files":["sample.ts"]}');
+    const original = 'const value: "after" = "before";\n';
+    const repaired = 'const value: "after" = "after";\n';
+    await writeFile(file, original);
+    const compiler = createRequire(import.meta.url).resolve("typescript/bin/tsc");
+    await writeFile(path.join(binDir, "tsc"), `#!/usr/bin/env node
+const fs = require("node:fs");
+fs.appendFileSync("compiler-runs.jsonl", JSON.stringify(fs.readFileSync("sample.ts", "utf8")) + "\\n");
+require(${JSON.stringify(compiler)});
+`, { mode: 0o755 });
+
+    vi.mocked(confirm).mockResolvedValue(true);
+    const scan = await runScanPhase(root, await loadMemory(root));
+    expect(scan.diagContext).toContain("sample.ts:1:7  TS2322");
+    const checkers = await runCheckerPhase(root, scan);
+    expect(checkers.checkerResults.find(result => result.checker === "typescript")).toBe(scan.typescriptResult);
+    await runRepairLoop(root, checkers, scan);
+
+    expect(await readFile(file, "utf8")).toBe(repaired);
+    const runs = (await readFile(path.join(root, "compiler-runs.jsonl"), "utf8")).trim().split("\n");
+    expect(runs.map(row => JSON.parse(row))).toEqual([original, repaired]);
+    expect(info).toHaveBeenCalledWith("Repair verification: FIXED (1 resolved, 0 introduced)");
 });

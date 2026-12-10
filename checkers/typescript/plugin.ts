@@ -1,6 +1,6 @@
 import { execaCommandEnvironment } from "../../cli/lib/execution-policy.js";
 // ─── TypeScript Checker Plugin ────────────────────────────────────────────────
-import type { CheckerPlugin, CheckerResult, ParsedError, AggregatedIssue, FixOperation } from "../../cli/lib/checker-types.js";
+import type { CheckerPlugin, CheckerResult, ParsedError } from "../../cli/lib/checker-types.js";
 import { execa } from "execa";
 import path from "node:path";
 import fs from "node:fs";
@@ -33,12 +33,12 @@ function stripProjectPath(file: string, projectPath: string): string {
 function parseTsc(stdout: string, stderr: string, projectPath: string): ParsedError[] {
   const out = stdout + "\n" + stderr;
   const errors: ParsedError[] = [];
-  const re = /^([^(\n]+)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s+(.+)$/gm;
+  const re = /^(?:(.+?)\((\d+),(\d+)\):\s+)?(error|warning)\s+(TS\d+):\s+(.+)$/gm;
   let m;
   while ((m = re.exec(out)) !== null) {
     errors.push({
-      file: stripProjectPath(m[1].trim(), projectPath),
-      line: parseInt(m[2]), col: parseInt(m[3]),
+      file: m[1] ? stripProjectPath(m[1].trim(), projectPath) : undefined,
+      line: m[2] ? Number(m[2]) : undefined, col: m[3] ? Number(m[3]) : undefined,
       code: m[5],
       severity: m[4] === "error" ? "error" : "warning",
       message: m[6].trim(), raw: m[0],
@@ -291,11 +291,23 @@ async function enrichTs7016Errors(
   return enriched;
 }
 
-async function findTsc(projectPath: string): Promise<string | null> {
-  const local = path.join(projectPath, "node_modules", ".bin", "tsc");
-  if (fs.existsSync(local)) return local;
-  try { await execa("which", ["tsc"], { ...execaCommandEnvironment(), timeout: 5000 }); return "tsc"; }
-  catch { return null; }
+async function runTsc(projectPath: string) {
+  const args = ["--noEmit", "--pretty", "false"];
+  const commands = [
+    { bin: path.join(projectPath, "node_modules", ".bin", "tsc"), args },
+    { bin: "tsc", args },
+    { bin: "npx", args: ["--no", "tsc", ...args] },
+  ];
+  for (const { bin, args: commandArgs } of commands) {
+    const result = await execa(bin, commandArgs, {
+      ...execaCommandEnvironment(),
+      cwd: projectPath, reject: false,
+      timeout: Number.parseInt(process.env.FIXD_COMMAND_TIMEOUT ?? "120000", 10),
+    });
+    if (result.code === "ENOENT" || result.exitCode === 127) continue;
+    if (bin === "npx" && result.exitCode === 1 && /^npm (?:ERR!|error) canceled\s*$/im.test(result.stderr)) continue;
+    return result;
+  }
 }
 
 const typescriptChecker: CheckerPlugin = {
@@ -309,8 +321,7 @@ const typescriptChecker: CheckerPlugin = {
 
   async check(projectPath: string): Promise<CheckerResult> {
     const start = Date.now();
-    const errors: any[] = [];
-    const warnings: any[] = [];
+    const warnings: ParsedError[] = [];
 
     // Check tsconfig strict mode (migrated from fixEnv.ts detectIssues)
     const tsconfigPath = path.join(projectPath, "tsconfig.json");
@@ -328,17 +339,15 @@ const typescriptChecker: CheckerPlugin = {
       } catch { /* invalid JSON — package-json checker handles this */ }
     }
 
-    const tsc = await findTsc(projectPath);
-    if (!tsc) return {
-      checker: "typescript", category: "compile",
-      passed: true, errors: [], warnings, skipped: true,
-      status: "unavailable", skipReason: "tsc not installed", durationMs: Date.now() - start,
-    };
     try {
-      const { stdout, stderr, exitCode } = await execa(tsc, ["--noEmit"], {
-        ...execaCommandEnvironment(),
-        cwd: projectPath, reject: false, timeout: 60_000,
-      });
+      const result = await runTsc(projectPath);
+      if (!result) return {
+        checker: "typescript", category: "compile",
+        passed: true, errors: [], warnings, skipped: true,
+        status: "unavailable", skipReason: "tsc not installed (tried node_modules/.bin/tsc, PATH, and npx --no tsc)",
+        durationMs: Date.now() - start,
+      };
+      const { stdout, stderr, exitCode } = result;
       const parsed = parseTsc(stdout ?? "", stderr ?? "", projectPath);
       const enriched = await enrichTs7016Errors(parsed, projectPath);
       const errors = enriched.filter(e => e.severity === "error");
@@ -346,14 +355,16 @@ const typescriptChecker: CheckerPlugin = {
         checker: "typescript", category: "compile",
         passed: exitCode === 0 && errors.length === 0,
         status: exitCode !== 0 && errors.length === 0 ? "error" : errors.length ? "failed" : "passed",
-        errors: enriched.filter(e => e.severity === "error"),
+        errors,
+        ...(exitCode !== 0 && errors.length === 0
+          ? { skipReason: result.timedOut ? "tsc timed out" : (stderr || stdout || "tsc execution failed").slice(0, 400) } : {}),
         warnings: [...warnings, ...enriched.filter(e => e.severity !== "error")],
         skipped: false, durationMs: Date.now() - start,
       };
     } catch {
       return {
-        checker: "typescript", category: "compile", passed: true,
-        errors: [], warnings: [], skipped: true,
+        checker: "typescript", category: "compile", passed: false,
+        errors: [], warnings, skipped: false,
         status: "error", skipReason: "tsc execution failed", durationMs: Date.now() - start,
       };
     }

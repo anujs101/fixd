@@ -9,6 +9,9 @@ import { detectIssues, fixTypescriptNodeTypes, type DetectedIssue } from "../../
 import { runDiagnostics, formatDiagnosticsForContext, getAllErrors } from "../diagnostics.js";
 import { loadMemory, saveMemory, updateFromScan, type ProjectMemory } from "../memory.js";
 import { detectLibrariesInProject } from "../context7.js";
+import { discoverStack } from "../discovery.js";
+import type { CheckerResult, KnownStack } from "../checker-types.js";
+import typescriptChecker from "../../../checkers/typescript/plugin.js";
 
 export interface ScanResult {
   scan: Awaited<ReturnType<typeof scanProject>>;
@@ -19,6 +22,8 @@ export interface ScanResult {
   manual: DetectedIssue[];
   knownTypes: Set<string>;
   diagContext: string;
+  knownStack: KnownStack;
+  typescriptResult?: CheckerResult;
 }
 
 export async function runScanPhase(
@@ -43,9 +48,17 @@ export async function runScanPhase(
   const projectLibraries = await detectLibrariesInProject(projectPath).catch(() => [] as string[]);
 
   const diagSpinner2 = spin("running diagnostics...");
-  const diagResults = await runDiagnostics(projectPath);
+  const knownStack = discoverStack(projectPath, currentMemory.knownStack as any);
+  const [diagnostics, typescriptResult] = await Promise.all([
+    runDiagnostics(projectPath),
+    knownStack.signals.TypeScript ? typescriptChecker.check(projectPath) : undefined,
+  ]);
   diagSpinner2.stop();
 
+  // Use the plugin's compiler result in the existing diagnostics display and prompt.
+  const diagResults = typescriptResult
+    ? [{ ...typescriptResult, stack: "TypeScript" }, ...diagnostics.filter(result => result.status !== "not-applicable")]
+    : diagnostics;
   printDiagnosticsImmediate(diagResults);
 
   const diagContext = formatDiagnosticsForContext(diagResults);
@@ -82,7 +95,8 @@ export async function runScanPhase(
   section("issues found");
   printDetectedIssues(issues);
 
-  return { scan, currentMemory, projectLibraries, issues, autoFixable, manual, knownTypes, diagContext };
+  return { scan, currentMemory, projectLibraries, issues, autoFixable, manual, knownTypes, diagContext,
+    knownStack, typescriptResult };
 }
 
 // ─── Build scan context for LLM prompt ─────────────────────────────────────

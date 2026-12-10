@@ -17,6 +17,7 @@ function detectConfigFiles(projectPath: string): StackSignal[] {
   const signals: StackSignal[] = [];
   const configMap: Record<string, string> = {
     "tsconfig.json": "TypeScript",
+    "tsconfig.base.json": "TypeScript",
     "vite.config.ts": "Vite",
     "vite.config.js": "Vite",
     "next.config.js": "Next.js",
@@ -201,7 +202,7 @@ function detectLockfiles(projectPath: string): StackSignal[] {
 
 function computeProjectHash(projectPath: string): string {
   const hash = createHash("sha256");
-  const keyFiles = ["package.json", "tsconfig.json", "Cargo.toml", "go.mod", "Gemfile", "composer.json"];
+  const keyFiles = ["package.json", "tsconfig.json", "tsconfig.base.json", "Cargo.toml", "go.mod", "Gemfile", "composer.json"];
   for (const f of keyFiles) {
     const fp = path.join(projectPath, f);
     if (fs.existsSync(fp)) hash.update(fs.readFileSync(fp));

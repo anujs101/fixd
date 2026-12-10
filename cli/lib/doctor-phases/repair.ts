@@ -60,7 +60,7 @@ export async function runRepairLoop(
       if (freshScan) { scan = freshScan; currentMemory = updateFromScan(currentMemory, scan); }
     } catch { /* non-fatal */ }
     try {
-      const freshStack = discoverStack(projectPath, currentMemory.knownStack as any);
+      const freshStack = discoverStack(projectPath, beforeRepair ? undefined : checkerPhase.knownStack);
       currentMemory = { ...currentMemory, knownStack: freshStack as any };
     } catch { /* non-fatal */ }
 
@@ -76,10 +76,11 @@ export async function runRepairLoop(
       }
     })(projectPath);
 
-    // Re-run checkers
+    // The initial scan already compiled this state. Recompile after an applied patch.
     const activePlugins = filterByStack(allPlugins, currentMemory.knownStack as any);
     const [freshResults, legacy] = await Promise.all([
-      runPluginChecks(projectPath, activePlugins), runDiagnostics(projectPath),
+      runPluginChecks(projectPath, activePlugins, beforeRepair ? undefined : scanResult.typescriptResult),
+      runDiagnostics(projectPath),
     ]);
     const semantic = await runSemanticChecks(projectPath);
     const checks = [...normalizeChecks(projectPath, "plugin", freshResults),

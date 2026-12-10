@@ -30,7 +30,7 @@ export async function runCheckerPhase(
   const checkerDir = path.resolve(srcDir, "..", "..", "..", "checkers");
 
   // Discovery
-  const knownStack = discoverStack(projectPath, currentMemory.knownStack as any);
+  const { knownStack, typescriptResult } = scanResult;
   currentMemory = { ...currentMemory, knownStack: knownStack as any };
   await saveMemory(currentMemory);
 
@@ -49,7 +49,8 @@ export async function runCheckerPhase(
     if (activePlugins.length > 0) {
       const checkerSpinner = spin(`running ${activePlugins.length} checker(s)...`);
       checkerResults = await Promise.all(
-        activePlugins.map(p => p.check(projectPath).catch((err: Error) => ({
+        activePlugins.map(p => p.id === "typescript" && typescriptResult
+          ? typescriptResult : p.check(projectPath).catch((err: Error) => ({
           checker: p.id, category: p.category, passed: false,
           errors: [{ file: undefined, line: undefined, col: undefined, code: "CHECKER_ERROR", severity: "error" as const, message: err.message, raw: err.message }],
           warnings: [], skipped: true, skipReason: err.message, durationMs: 0,

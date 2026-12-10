@@ -8,7 +8,7 @@ import type { CheckStatus } from "./verification.js";
  * into a unified ParsedError[] format.
  *
  * Supported stacks:
- *   TypeScript / JavaScript (Node, Bun, Deno)
+ *   JavaScript (ESLint)
  *   Python (mypy, flake8, pylint)
  *   Rust (cargo check)
  *   Go (go vet, go build)
@@ -66,26 +66,6 @@ interface StackChecker {
 
 function stripProjectPath(file: string, projectPath: string): string {
     return file.replace(projectPath + path.sep, "").replace(projectPath + "/", "");
-}
-
-/** tsc: src/foo.ts(12,5): error TS2345: message */
-function parseTsc(stdout: string, stderr: string, projectPath: string): ParsedError[] {
-    const out = stdout + "\n" + stderr;
-    const errors: ParsedError[] = [];
-    const re = /^([^(\n]+)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s+(.+)$/gm;
-    let m;
-    while ((m = re.exec(out)) !== null) {
-        errors.push({
-            file: stripProjectPath(m[1].trim(), projectPath),
-            line: parseInt(m[2]),
-            col: parseInt(m[3]),
-            code: m[5],
-            severity: m[4] === "error" ? "error" : "warning",
-            message: m[6].trim(),
-            raw: m[0],
-        });
-    }
-    return errors;
 }
 
 /** eslint (compact format): file: line:col: severity [rule] message */
@@ -220,13 +200,6 @@ function parseGeneric(stdout: string, stderr: string, _projectPath: string): Par
 
 const STACK_CHECKERS: StackChecker[] = [
     {
-        stack: "TypeScript",
-        indicators: ["tsconfig.json", "tsconfig.base.json"],
-        command: "node_modules/.bin/tsc --noEmit",
-        fallbacks: ["npx --no tsc --noEmit"],
-        parseOutput: parseTsc,
-    },
-    {
         stack: "JavaScript (ESLint)",
         indicators: [".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yaml", "eslint.config.js", "eslint.config.mjs"],
         command: "node_modules/.bin/eslint . --ext .js,.jsx,.ts,.tsx --format compact --max-warnings 0",
@@ -321,9 +294,6 @@ function detectApplicableCheckers(projectPath: string): StackChecker[] {
             } catch { continue; }
         }
 
-        // Note: ESLint and TypeScript both run — they check complementary things.
-        // tsc = type correctness, ESLint = code quality / style rules (fix 7.2)
-
         applicable.push(checker);
     }
     return applicable;
@@ -344,7 +314,7 @@ export async function runDiagnostics(projectPath: string): Promise<CheckerResult
             errors: [],
             warnings: [],
             skipped: true,
-            skipReason: "No recognised stack indicators found (no tsconfig.json, Cargo.toml, go.mod, etc.)",
+            skipReason: "No recognised stack indicators found (no linter config, Cargo.toml, go.mod, etc.)",
             durationMs: 0,
         }];
     }
@@ -406,6 +376,10 @@ export function formatDiagnosticsForContext(results: CheckerResult[]): string {
     for (const r of results) {
         if (r.skipped) {
             lines.push(`${r.stack.toUpperCase()} CHECK: skipped — ${r.skipReason}`);
+            continue;
+        }
+        if (r.status === "error" && r.skipReason) {
+            lines.push(`${r.stack.toUpperCase()} CHECK: ERROR — ${r.skipReason}`);
             continue;
         }
         if (r.passed && r.warnings.length === 0) {

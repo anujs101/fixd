@@ -20,7 +20,7 @@ import { proposeAndApply, resetBackupSession, clearNormalizedPatchHistory } from
 import { readRelevantFiles } from "./lib/projectReader.js";
 import {
     loadMemory, saveMemory, summarizeSession,
-    addCausalEntry,
+    addCausalEntry, updateFromScan,
     type ProjectMemory,
 } from "./lib/memory.js";
 import {
@@ -32,7 +32,7 @@ import type { DetectedIssue } from "../src/actions/fixEnv.js";
 import { extractPendingCommands, runCommand, formatResultForAgent } from "./lib/executor.js";
 import { runCheckerPhase } from "./lib/doctor-phases/checkers.js";
 import { runRepairLoop } from "./lib/doctor-phases/repair.js";
-import { captureVerification, verifyAfterFix } from "./lib/doctor-phases/verify.js";
+import { captureVerification } from "./lib/doctor-phases/verify.js";
 import {
     printHeader, agentSays, printCommandResult,
     spin, section, info, warn, success, printIssue, printFix,
@@ -141,7 +141,14 @@ async function runLLMAnalysis(
 // ─── Phase 6: Chat mode + agenticTurn ──────────────────────────────────────
 
 interface Hypothesis { claim: string; fix: string; outcome: "resolved" | "no_change" | "regression" | "pending" | "partial" | "inconclusive"; issuesBefore: number; issuesAfter: number; timestamp: string; }
-interface SessionState { memory?: ProjectMemory; hypotheses: Hypothesis[]; currentDepth: number; totalFixAttempts: number; startTime: string; }
+interface SessionState {
+    memory?: ProjectMemory;
+    verification?: Awaited<ReturnType<typeof captureVerification>>;
+    hypotheses: Hypothesis[];
+    currentDepth: number;
+    totalFixAttempts: number;
+    startTime: string;
+}
 
 function makeSessionState(): SessionState { return { hypotheses: [], currentDepth: 0, totalFixAttempts: 0, startTime: new Date().toISOString() }; }
 
@@ -209,6 +216,7 @@ async function agenticTurn(
     currentMemory?: ProjectMemory,
     plugins?: CheckerPlugin[],
 ): Promise<void> {
+    if (depth === 0) state.verification = undefined;
     const stop = sessionStopReason();
     if (stop) { warn(stop); return; }
     state.currentDepth = depth;
@@ -253,7 +261,9 @@ async function agenticTurn(
         if (depth === 0) sessionLog.push(`agent: ${clean}`);
 
         const issuesBefore = [...detectedIssues];
-        const before = clean.includes("<<<") ? await captureVerification(projectRoot, plugins ?? [], plugins ? undefined : issuesBefore) : null;
+        const before = clean.includes("<<<")
+            ? state.verification ?? await captureVerification(projectRoot, plugins ?? [], plugins ? undefined : issuesBefore)
+            : null;
         const patches = await proposeAndApply(clean, projectRoot, { mode: "approve-each" });
         const applied = patches.filter(p => p.applied);
         const rejected = patches.filter(p => !p.applied);
@@ -262,6 +272,7 @@ async function agenticTurn(
         // different approach. The patcher's isNormalizedDuplicate now handles
         // all dedup — SessionState.triedFixes has been removed.
         if (applied.length === 0 && rejected.length > 0) {
+            state.verification = undefined;
             const rejectionReasons = [...new Set(rejected.map(p => p.error).filter(Boolean))].join("; ");
             // Pass the exact rejection reason to the agent — especially prisma validation
             // errors that tell the agent what env var to set before retrying the edit.
@@ -277,6 +288,7 @@ async function agenticTurn(
             state.totalFixAttempts++;
             for (const p of applied) sessionChangedFiles.push(p.path);
             const after = await captureVerification(projectRoot, plugins ?? []);
+            state.verification = after;
             const verification = compareChecks(before?.checks ?? [], after.checks);
             const outcome = verification.outcome === "FIXED" ? "resolved"
                 : verification.outcome === "REGRESSION" ? "regression"
@@ -308,12 +320,13 @@ async function agenticTurn(
         const pending = extractPendingCommands(textNoPatches, alreadyRan);
         for (const cmd of pending) {
             alreadyRan.add(cmd.command);
-            const beforeCommand = plugins ? await captureVerification(projectRoot, plugins) : null;
+            const beforeCommand = plugins ? state.verification ?? await captureVerification(projectRoot, plugins) : null;
             const r2 = await runCommand(cmd.command, projectRoot);
             printCommandResult(r2);
             let commandObservation = formatResultForAgent(r2);
             if (beforeCommand && r2.executed) {
                 const afterCommand = await captureVerification(projectRoot, plugins ?? []);
+                state.verification = afterCommand;
                 const checked = compareChecks(beforeCommand.checks, afterCommand.checks);
                 commandObservation += `\nCommand verification: ${checked.outcome} (${checked.resolved.length} resolved, ${checked.introduced.length} introduced).`;
             }
@@ -416,13 +429,12 @@ async function runApprovedDoctor(projectPath: string, fast: boolean) {
             message = `${parts.join("\n")}\n\n${input}`;
         }
 
-        const attemptsBefore = chatState.totalFixAttempts;
         await agenticTurn(message, projectPath, 0, chatState, new Set(), projectLibraries, sessionLog, sessionChangedFiles, issues, currentMemory, checkerPhase.allPlugins);
 
         currentMemory = chatState.memory ?? currentMemory;
-        if (checkerPhase.allPlugins.length && chatState.totalFixAttempts > attemptsBefore) {
-            const observation = await verifyAfterFix(projectPath, checkerPhase.allPlugins, currentMemory);
-            currentMemory = observation.currentMemory;
+        if (chatState.verification && checkerPhase.allPlugins.length) {
+            const observation = chatState.verification;
+            if (observation.scan) currentMemory = updateFromScan(currentMemory, observation.scan);
             chatState.memory = currentMemory;
         }
     }
