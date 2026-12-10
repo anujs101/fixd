@@ -19,3 +19,9 @@ Interview question: Why can a script or test runner change files even when it ta
 The old patcher checked lexical prefixes. The new guard walks the path from a canonical project root and checks file types, including both sides of renames. A disposable regression test checks that an ordinary linked directory alias and a sensitive path are rejected. Exclusive temporary names avoid collisions with fixed suffixes. Node's path-based API leaves a race if another process changes a parent between validation and mutation.
 
 Interview question: What can canonical validation establish, and what guarantee would require a stronger filesystem primitive or OS isolation?
+
+## Scoped undo and rollback
+
+Old backups could overwrite the original file or miss newly created files and rename destinations. The file transaction captures original content once per batch, records after images, restores a failed batch, and checks for conflicts before undo. Tests cover restoration after a later action fails, undo of several operation types, intervening edits and incomplete-state detection. A Git snapshot is an alternative, with different behavior for untracked files and working trees. The journal covers only the latest transaction and incomplete states require inspection.
+
+Interview question: Why does rollback compare the current state to the recorded after image before restoring the original?

@@ -1,16 +1,15 @@
+import { beginJournal, image, replaceFile, restoreJournal, saveJournal, withJournalLock } from "./file-journal.js";
 // ─── fixd patcher ─────────────────────────────────────────────────────────────
 // Parses agent-proposed file operations from structured markers, previews them
 // as colored diffs, and applies them atomically with user approval.
 //
 // Security: all resolved paths are validated to be within projectRoot.
-// Safety:   original files are backed up to .fixd/backups/<session>/ before
-//           every write, enabling `fixd undo` to restore them.
+// Recovery: each approved file batch records before and after images.
 
 import fs from "node:fs/promises";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { projectFile } from "./project-path.js";
 import path from "node:path";
-import chalk from "chalk";
 import { printFix, confirm, success, warn } from "./display.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -43,49 +42,8 @@ export interface ParseResult {
     parseErrors: string[];
 }
 
-// ─── Backup system ────────────────────────────────────────────────────────────
-//
-// One backup session per patcher module lifetime (= one fixd command invocation).
-// Files are copied to .fixd/backups/<ISO-timestamp>/ before their first overwrite.
-// The path of the latest backup dir is written to .fixd/last-backup for `fixd undo`.
-
-let _sessionBackupDir: string | null = null;
-
-// ─── Session-created file tracking (Fix: regression prevention) ──────────────
-// Files created during this session. Delete operations targeting these files
-// are blocked — the agent cannot delete a file it created earlier in the same
-// session as a "fix" for the file not working.
+// Tracks files introduced by WRITE during the current CLI session.
 const _sessionCreatedFiles = new Set<string>();
-
-function getSessionBackupDir(projectRoot: string): string {
-    if (!_sessionBackupDir) {
-        const ts = new Date().toISOString().replace(/[:.]/g, "-");
-        _sessionBackupDir = path.join(projectRoot, ".fixd", "backups", ts);
-    }
-    return _sessionBackupDir;
-}
-
-/**
- * Copy `abs` into the session backup dir (mirroring relative structure).
- * Records the backup dir path in .fixd/last-backup for undo.
- * Never throws.
- */
-async function backupFile(abs: string, projectRoot: string): Promise<void> {
-    try {
-        const root = await fs.realpath(projectRoot);
-        const backupDir = getSessionBackupDir(root);
-        const rel = path.relative(root, abs);
-        const dest = projectFile(root, path.relative(root, path.join(backupDir, rel)), true);
-        await fs.mkdir(path.dirname(dest), { recursive: true });
-        await fs.copyFile(abs, dest);
-        // Record the session backup dir so `fixd undo` can find it
-        const lastBackupFile = projectFile(root, ".fixd/last-backup", true);
-        await fs.mkdir(path.dirname(lastBackupFile), { recursive: true });
-        await fs.writeFile(lastBackupFile, backupDir, "utf-8");
-    } catch {
-        // Backup failure is non-fatal — warn only
-    }
-}
 
 // ─── Parser ───────────────────────────────────────────────────────────────────
 
@@ -144,17 +102,7 @@ export function parsePatchOperations(agentText: string): ParseResult {
 
 async function atomicWrite(filePath: string, content: string): Promise<void> {
     const mode = await fs.stat(filePath).then(stat => stat.mode & 0o777).catch(() => 0o600);
-    const tmp = `${filePath}.fixd-${randomUUID()}.tmp`;
-    const handle = await fs.open(tmp, "wx", mode);
-    try {
-        await handle.writeFile(content, "utf8");
-        await handle.chmod(mode);
-        await handle.close();
-        await fs.rename(tmp, filePath);
-    } finally {
-        await handle.close().catch(() => {});
-        await fs.unlink(tmp).catch(() => {});
-    }
+    await replaceFile(filePath, content, mode);
 }
 
 // ─── Diff helpers ─────────────────────────────────────────────────────────────
@@ -315,7 +263,6 @@ async function applyJsonPatch(
         const newContent = JSON.stringify(merged, null, 2) + "\n";
         const diff = generateJsonDiff(current, merged);
 
-        await backupFile(abs, projectRoot);
         await atomicWrite(abs, newContent);
 
         return { op: "edit", path: op.path, applied: true, diff };
@@ -344,7 +291,6 @@ async function applyStringPatch(
     const idx = content.indexOf(op.search);
     if (idx !== -1) {
         const updated = content.slice(0, idx) + op.replace + content.slice(idx + op.search.length);
-        await backupFile(abs, projectRoot);
         await atomicWrite(abs, updated);
         markNormalizedApplied(op);
         const diff = contextDiff(content, op.search, op.replace);
@@ -358,7 +304,6 @@ async function applyStringPatch(
     if (normIdx !== -1) {
         const normReplace = normalizeWs(op.replace);
         const updated = normOrig.slice(0, normIdx) + normReplace + normOrig.slice(normIdx + normSearch.length);
-        await backupFile(abs, projectRoot);
         await atomicWrite(abs, updated);
         markNormalizedApplied(op);
         const diff = contextDiff(content, op.search, op.replace);
@@ -411,7 +356,7 @@ function isNormalizedDuplicate(op: PatchOperation): boolean {
   return false;
 }
 
-export async function applyPatch(op: PatchOperation, projectRoot: string): Promise<PatchResult> {
+async function mutatePatch(op: PatchOperation, projectRoot: string): Promise<PatchResult> {
     try {
         const abs = projectFile(projectRoot, op.path);
         switch (op.op) {
@@ -421,7 +366,6 @@ export async function applyPatch(op: PatchOperation, projectRoot: string): Promi
                   error: "Skipped: semantically identical patch already attempted" };
                 const exists = await fs.stat(abs).then(() => true).catch(() => false);
                 if (exists) {
-                    await backupFile(abs, projectRoot);
                     await fs.mkdir(path.dirname(abs), { recursive: true });
                     await atomicWrite(abs, op.content);
                     markNormalizedApplied(op);
@@ -455,7 +399,6 @@ export async function applyPatch(op: PatchOperation, projectRoot: string): Promi
                 }
                 let content = "";
                 try { content = await fs.readFile(abs, "utf-8"); } catch { /* gone already */ }
-                await backupFile(abs, projectRoot);
                 await fs.unlink(abs);
                 const diff = prefixLines(content.split("\n"), "- ");
                 return { op: "delete", path: op.path, applied: true, diff };
@@ -463,7 +406,6 @@ export async function applyPatch(op: PatchOperation, projectRoot: string): Promi
 
             case "rename": {
                 const dest = projectFile(projectRoot, op.to);
-                await backupFile(abs, projectRoot);
                 await fs.mkdir(path.dirname(dest), { recursive: true });
                 await fs.rename(abs, dest);
                 return { op: "rename", path: op.path, applied: true, diff: `  ${op.path} → ${op.to}` };
@@ -475,7 +417,6 @@ export async function applyPatch(op: PatchOperation, projectRoot: string): Promi
                 const updated = existing.endsWith("\n")
                     ? existing + op.content
                     : existing + "\n" + op.content;
-                await backupFile(abs, projectRoot);
                 await atomicWrite(abs, updated);
                 const diff = prefixLines(op.content.split("\n"), "+ ");
                 return { op: "append", path: op.path, applied: true, diff };
@@ -485,7 +426,6 @@ export async function applyPatch(op: PatchOperation, projectRoot: string): Promi
                 let existing = "";
                 try { existing = await fs.readFile(abs, "utf-8"); } catch { /* new file */ }
                 const updated = op.content + "\n" + existing;
-                await backupFile(abs, projectRoot);
                 await atomicWrite(abs, updated);
                 const diff = prefixLines(op.content.split("\n"), "+ ");
                 return { op: "prepend", path: op.path, applied: true, diff };
@@ -588,23 +528,49 @@ export async function applyPatchSet(
         }
     }
 
-    const results: PatchResult[] = [];
-    for (const item of prepared) {
-        const { op, diff } = item;
-        const result = await unchanged(item)
-            ? await applyPatch(op, projectRoot)
-            : reject(op, "File state changed. Review a fresh proposal.", diff);
-        results.push(result);
-        if (result.applied) success(`applied: ${op.path}`);
-        else {
-            warn(`skipped ${op.path}: ${result.error}`);
-            for (const pending of prepared.slice(results.length)) {
-                results.push(reject(pending.op, "Earlier action failed", pending.diff));
+    return applyTransaction(operations, projectRoot, index => unchanged(prepared[index]));
+}
+
+export async function applyPatch(op: PatchOperation, projectRoot: string): Promise<PatchResult> {
+    return (await applyTransaction([op], projectRoot, async () => true))[0];
+}
+
+async function applyTransaction(ops: PatchOperation[], root: string, unchanged: (index: number) => Promise<boolean>): Promise<PatchResult[]> {
+    const rejected = (op: PatchOperation, error: string): PatchResult =>
+        ({ op: op.op, path: op.path, applied: false, diff: "", error });
+    try {
+        return await withJournalLock(root, async () => {
+            for (const index of ops.keys()) {
+                if (!(await unchanged(index))) return ops.map(op => rejected(op, "File state changed. Review a fresh proposal."));
             }
-            break;
-        }
+            const journal = await beginJournal(root, ops.flatMap(targets));
+            const results: PatchResult[] = [];
+            for (const [index, op] of ops.entries()) {
+                const result = await unchanged(index)
+                    ? await mutatePatch(op, root)
+                    : rejected(op, "File state changed. Review a fresh proposal.");
+                if (!result.applied) {
+                    await restoreJournal(root, journal);
+                    clearNormalizedPatchHistory();
+                    _sessionCreatedFiles.clear();
+                    return ops.map((pending, i) => rejected(pending, i === index
+                        ? result.error ?? "Action failed"
+                        : i < index ? "Rolled back after a failed action" : "Earlier action failed"));
+                }
+                for (const entry of journal.entries) {
+                    if (targets(op).includes(entry.path)) entry.after = await image(root, entry.path);
+                }
+                await saveJournal(root, journal);
+                results.push(result);
+            }
+            journal.status = "committed";
+            await saveJournal(root, journal);
+            for (const result of results) success(`applied: ${result.path}`);
+            return results;
+        });
+    } catch (error) {
+        return ops.map(op => rejected(op, (error as Error).message));
     }
-    return results;
 }
 
 // ─── extractPatchesFromResponse ───────────────────────────────────────────────
@@ -655,11 +621,7 @@ export async function proposeAndApply(
     return applyPatchSet(ops, projectRoot, policy);
 }
 
-// ─── resetBackupSession — call at the start of each command ──────────────────
-// Clears the module-level session backup dir so each command gets its own
-// backup session rather than accumulating into a single one.
-
+/** Reset session-scoped deletion protection. The durable journal is kept. */
 export function resetBackupSession(): void {
-    _sessionBackupDir = null;
     _sessionCreatedFiles.clear();
 }

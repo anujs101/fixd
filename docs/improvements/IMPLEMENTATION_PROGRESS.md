@@ -15,3 +15,7 @@ Doctor chat and init setup now call the same argv executor. It rejects unsupport
 ## Filesystem boundaries
 
 Project file paths now reject traversal, linked components, nonregular targets and selected sensitive paths. The context reader and writable paths in patcher, scaffold and deploy use the guard. Internal memory writes re-anchor serialized state to the current project. Patch writes use exclusive temporary files. An intermediate run exposed the need to canonicalize the backup root on macOS and to replace a test coupled to the old temporary filename. After correction, 183 tests passed and CLI type checking passed.
+
+## File transaction journal
+
+The patcher prepares a before image for every affected file and both rename endpoints before mutation. The latest transaction records changes, mode bits and explicit applying/committed/restoring/rolled-back state. Undo refuses conflicting user edits and reports incomplete transactions. Tests now cover automatic rollback on a later patch failure, restoration across creation/deletion/rename, and conflict/incomplete behavior. Default suite passed 186 tests in 14 files, and CLI type checking passed.
