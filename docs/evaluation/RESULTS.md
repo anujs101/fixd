@@ -22,3 +22,7 @@ Two further repetitions of the successful semantic-only case and the declined co
 The live plan and approval gate were tested without network requests. The Docker daemon was unavailable here, so the live container and real provider path have no end-to-end result from this run. The separate live acceptance suite was outside scope.
 
 [Machine-readable results and repeat validation](../../evaluation/baselines/replay-mocked-v1.json) · [Earlier ET Markets and TraceOps experiment evidence](../../evaluation/baselines/replay-experiment-evidence-v1.json) · [Reproduction and grading](METHODOLOGY.md)
+
+## Registered live V1
+
+The subsequent DeepSeek run returned **0/5 registered successes**, with two attempted and three unrun tasks. The registered worker deadline stopped the run on the second task. This outcome is separate from the scripted and earlier routing trials. [V1 postmortem and archived evidence](LIVE_V1_POSTMORTEM.md)

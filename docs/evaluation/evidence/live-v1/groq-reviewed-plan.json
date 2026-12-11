@@ -1,0 +1,137 @@
+{
+  "mode": "live",
+  "revision": "3ee4df90a599f7727870807a776fb10a4ca8c593",
+  "image": "sha256:406883c32f5906af0fd43ff72e407857dd04c8f61db18fc5c303a8b5389f9076",
+  "repetitions": 1,
+  "routes": {
+    "classify": {
+      "provider": "openai",
+      "endpoint": "groq",
+      "url": "https://api.groq.com/openai/v1",
+      "model": "openai/gpt-oss-20b"
+    },
+    "explain": {
+      "provider": "openai",
+      "endpoint": "groq",
+      "url": "https://api.groq.com/openai/v1",
+      "model": "openai/gpt-oss-120b"
+    },
+    "generate": {
+      "provider": "openai",
+      "endpoint": "groq",
+      "url": "https://api.groq.com/openai/v1",
+      "model": "openai/gpt-oss-120b"
+    },
+    "diagnose": {
+      "provider": "openai",
+      "endpoint": "groq",
+      "url": "https://api.groq.com/openai/v1",
+      "model": "openai/gpt-oss-120b"
+    },
+    "chat": {
+      "provider": "openai",
+      "endpoint": "groq",
+      "url": "https://api.groq.com/openai/v1",
+      "model": "openai/gpt-oss-20b"
+    }
+  },
+  "tasks": [
+    {
+      "id": "typescript-config",
+      "version": 1,
+      "budgets": {
+        "requests": 6,
+        "inputBytes": 150000,
+        "outputTokens": 24576,
+        "toolCalls": 20,
+        "repairs": 3,
+        "timeoutMs": 30000
+      },
+      "maxOutputPerRequest": 4096,
+      "approvalPolicy": {
+        "approve": true,
+        "commands": "deny",
+        "live": true
+      },
+      "definition": "eea8eeae6bf749f5b78db879a953c7b6dbc0c11248f8508ead8ef9365f44fc04"
+    },
+    {
+      "id": "missing-dependency",
+      "version": 1,
+      "budgets": {
+        "requests": 6,
+        "inputBytes": 150000,
+        "outputTokens": 24576,
+        "toolCalls": 20,
+        "repairs": 3,
+        "timeoutMs": 30000
+      },
+      "maxOutputPerRequest": 4096,
+      "approvalPolicy": {
+        "approve": true,
+        "commands": "deny",
+        "live": true
+      },
+      "definition": "af4983dc9bb1929731d9f99a0c600e66b7df250545a5783c471ad8a11035d236"
+    },
+    {
+      "id": "multiple-errors",
+      "version": 1,
+      "budgets": {
+        "requests": 6,
+        "inputBytes": 150000,
+        "outputTokens": 24576,
+        "toolCalls": 20,
+        "repairs": 3,
+        "timeoutMs": 30000
+      },
+      "maxOutputPerRequest": 4096,
+      "approvalPolicy": {
+        "approve": true,
+        "commands": "deny",
+        "live": true
+      },
+      "definition": "e3ea4366083a5266a55730b7df96b5d22387bba7c963c2cef12c1be7135c1862"
+    },
+    {
+      "id": "semantic-only",
+      "version": 1,
+      "budgets": {
+        "requests": 6,
+        "inputBytes": 150000,
+        "outputTokens": 24576,
+        "toolCalls": 20,
+        "repairs": 3,
+        "timeoutMs": 30000
+      },
+      "maxOutputPerRequest": 4096,
+      "approvalPolicy": {
+        "approve": true,
+        "commands": "deny",
+        "live": true
+      },
+      "definition": "f750b4cc22152a36e702f7fcbf003a5ce3b835baaeb9b79f44e581c3f70f01c5"
+    },
+    {
+      "id": "traceops-followup",
+      "version": 1,
+      "budgets": {
+        "requests": 6,
+        "inputBytes": 150000,
+        "outputTokens": 24576,
+        "toolCalls": 20,
+        "repairs": 3,
+        "timeoutMs": 30000
+      },
+      "maxOutputPerRequest": 4096,
+      "approvalPolicy": {
+        "approve": true,
+        "commands": "deny",
+        "live": true
+      },
+      "definition": "f92ccfc868f9b5d25b6969618b7e19b1041fba18cdc5a0b86f7c52fc98044684"
+    }
+  ],
+  "automaticRetries": 0,
+  "approval": "dc53548eb3766b7279f08c134ab6699448c58186c45eae7037075be365cfd45b"
+}
