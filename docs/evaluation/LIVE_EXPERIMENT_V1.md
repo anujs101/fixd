@@ -49,33 +49,29 @@ Stop before provider calls if the approval hash, image, isolation probe, fixture
 
 Report provider dispatches and model calls separately, requested model and provider-reported model, input, output and cached tokens, retries, tool calls, repair attempts, end-to-end trial latency, diagnostics, independent checks, policy decisions and termination. Missing measurements remain `null`. Dispatch records do not establish whether a failed request was billed.
 
+## Infrastructure-only amendment
+
+On 11 December 2026, the build from [the original registration commit](https://github.com/anujs101/fixd/commit/0b1016f32cc232e2ce1e491e549af4dd46934db9) was amended to use the tracked `bun.lock` for fixd. That commit had no tracked npm lockfile. The ignored local npm lockfile omitted declared test dependencies, and `npm ci` failed. The evaluation Dockerfile installs fixd dependencies in a digest-pinned Bun 1.2.21 build stage with the frozen lockfile and lifecycle scripts disabled. It copies only the installed dependencies into the original digest-pinned Node 24.6.0 Bookworm ARM64 runtime. TraceOps continues to use its original tracked npm lockfile and the registered `npm ci --ignore-scripts` installation. The final image does not require Bun at runtime.
+
+This amendment keeps the registered tasks, task versions, fixture revisions, model configuration, prompts, context, grading, thresholds and budgets. Use the amendment commit and the resulting immutable image ID when generating the approval hash. The Prisma checker still skips before looking for its executable when the task has no schema. Supplies for the synthetic dependency-declaration contract do not include a schema or an installed Prisma CLI.
+
 ## Commands
 
-Use a clean checkout of the committed harness with Node.js 24 and the locked dependencies installed. Set `FIXD_EVAL_TRACEOPS` to an absolute local checkout path containing both pinned commits. Host-installed TraceOps dependencies are only used in mocked host runs.
+Use a clean checkout of the amended harness with Node.js 24 and fixd dependencies installed from `bun.lock` using `bun install --frozen-lockfile --ignore-scripts`. Set `FIXD_EVAL_TRACEOPS` to an absolute local checkout path containing both pinned commits. Host-installed TraceOps dependencies are only used in mocked host runs.
 
-Provision the image when Docker is available. Set `BASE_IMAGE` to a reviewed Node.js 24.6.0 Bookworm image pinned by digest. Provisioning needs the locked npm artifacts and is separate from offline preflight. The build context contains only manifests and lockfiles.
+Provisioning downloads the pinned build and runtime images and the locked package artifacts. The build context contains only the evaluation Dockerfile and the two projects' manifests and lockfiles. Run this step before the provider-free preflight.
 
 ```bash
 export FIXD_EVAL_TRACEOPS=/absolute/path/to/TraceOps
-export BASE_IMAGE='node:24.6.0-bookworm-slim@sha256:REVIEWED_BASE_DIGEST'
 build_context=$(mktemp -d)
 mkdir -p "$build_context/fixd" "$build_context/traceops"
-cp package.json package-lock.json "$build_context/fixd/"
+cp package.json bun.lock "$build_context/fixd/"
 git -C "$FIXD_EVAL_TRACEOPS" archive 28be7d85e18712490ece03e91906f203872df99b \
   package.json package-lock.json apps/demo-service/package.json apps/traceops/package.json \
   apps/web/package.json packages/contracts/package.json |
   tar -xf - -C "$build_context/traceops"
-cat >"$build_context/Dockerfile" <<'DOCKERFILE'
-ARG BASE_IMAGE
-FROM ${BASE_IMAGE}
-WORKDIR /opt/fixd-runtime
-COPY fixd/package*.json ./
-RUN npm ci --ignore-scripts --no-audit --no-fund && mv node_modules /node_modules
-WORKDIR /fixture-deps/traceops-followup
-COPY traceops/ ./
-RUN npm ci --ignore-scripts --no-audit --no-fund
-DOCKERFILE
-docker build --pull=false --build-arg "BASE_IMAGE=$BASE_IMAGE" \
+cp evaluation/replay/Dockerfile.v1 "$build_context/Dockerfile"
+docker build --platform linux/arm64 --pull=false \
   --iidfile "$build_context/image-id" "$build_context"
 IMAGE_ID=$(cat "$build_context/image-id")
 ```
