@@ -1,5 +1,8 @@
+import { execaCommandEnvironment } from "../../cli/lib/execution-policy.js";
+import { readProjectText } from "../../cli/lib/project-path.js";
+import { declaredDependencies, registryPackageForImport, type PackageManifest } from "../../cli/lib/package-tools.js";
 // ─── TypeScript Checker Plugin ────────────────────────────────────────────────
-import type { CheckerPlugin, CheckerResult, ParsedError, AggregatedIssue, FixOperation } from "../../cli/lib/checker-types.js";
+import type { CheckerPlugin, CheckerResult, ParsedError } from "../../cli/lib/checker-types.js";
 import { execa } from "execa";
 import path from "node:path";
 import fs from "node:fs";
@@ -32,12 +35,12 @@ function stripProjectPath(file: string, projectPath: string): string {
 function parseTsc(stdout: string, stderr: string, projectPath: string): ParsedError[] {
   const out = stdout + "\n" + stderr;
   const errors: ParsedError[] = [];
-  const re = /^([^(\n]+)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s+(.+)$/gm;
+  const re = /^(?:(.+?)\((\d+),(\d+)\):\s+)?(error|warning)\s+(TS\d+):\s+(.+)$/gm;
   let m;
   while ((m = re.exec(out)) !== null) {
     errors.push({
-      file: stripProjectPath(m[1].trim(), projectPath),
-      line: parseInt(m[2]), col: parseInt(m[3]),
+      file: m[1] ? stripProjectPath(m[1].trim(), projectPath) : undefined,
+      line: m[2] ? Number(m[2]) : undefined, col: m[3] ? Number(m[3]) : undefined,
       code: m[5],
       severity: m[4] === "error" ? "error" : "warning",
       message: m[6].trim(), raw: m[0],
@@ -48,32 +51,18 @@ function parseTsc(stdout: string, stderr: string, projectPath: string): ParsedEr
 
 // ─── TS7016 enrichment helpers ────────────────────────────────────────────────
 
-/** Extract the bare module name from a TS7016 error message. */
-function extractModuleName(message: string): string | null {
-  // "Could not find a declaration file for module 'bcryptjs'."
-  // "Could not find a declaration file for module 'lodash/debounce'."
-  const m = message.match(/module\s+['"]([^'"]+)['"]/);
-  return m ? m[1] : null;
-}
-
 /**
- * Check whether @types/<module> exists on the npm registry.
+ * Check whether a DefinitelyTyped package exists on the npm registry.
  * Uses a module-level cache + hardcoded allowlist to avoid repeated network calls.
  */
-async function checkTypesPackageExists(moduleName: string): Promise<boolean> {
-  // Scoped packages: @scope/foo → check @types/scope__foo
-  // (DefinitelyTyped convention for scoped packages)
-  const typesName = moduleName.startsWith("@")
-    ? `@types/${moduleName.slice(1).replace("/", "__")}`
-    : `@types/${moduleName}`;
-
+async function checkTypesPackageExists(packageName: string, typesName: string): Promise<boolean> {
   // Cache hit
   if (_typesRegistryCache.has(typesName)) {
     return _typesRegistryCache.get(typesName)!;
   }
 
   // Hardcoded allowlist (covers ~60 most common packages)
-  if (!moduleName.startsWith("@") && KNOWN_TYPES_PACKAGES.has(moduleName)) {
+  if (KNOWN_TYPES_PACKAGES.has(packageName)) {
     _typesRegistryCache.set(typesName, true);
     return true;
   }
@@ -81,6 +70,7 @@ async function checkTypesPackageExists(moduleName: string): Promise<boolean> {
   // Network check — npm view with short timeout
   try {
     const { stdout, exitCode } = await execa("npm", ["view", typesName, "version", "--json"], {
+      ...execaCommandEnvironment(),
       timeout: 5_000,
       reject: false,
     });
@@ -228,6 +218,13 @@ async function enrichTs7016Errors(
   errors: ParsedError[],
   projectPath: string,
 ): Promise<ParsedError[]> {
+  if (!errors.some(error => error.code === "TS7016" && error.severity === "error")) return errors;
+  let manifest: PackageManifest | undefined;
+  try {
+    const text = readProjectText(projectPath, "package.json");
+    if (text !== null) manifest = JSON.parse(text);
+  } catch { /* Other checkers report invalid manifests. */ }
+  const dependencies = declaredDependencies(manifest);
   const enriched: ParsedError[] = [];
 
   for (const err of errors) {
@@ -236,20 +233,23 @@ async function enrichTs7016Errors(
       continue;
     }
 
-    const moduleName = extractModuleName(err.message);
-    if (!moduleName) {
+    const match = err.message.match(/module\s+['"]([^'"]+)['"](?:\.\s+['"]([^'"]+)['"] implicitly)?/);
+    if (!match) {
       enriched.push(err);
       continue;
     }
+    const [, moduleName, resolvedPath] = match;
 
-    // ── Fix 0: Check @types/<module> on npm ───────────────────────────────
-    const hasTypesPackage = await checkTypesPackageExists(moduleName);
-    if (hasTypesPackage) {
+    // Keep the full import for local declaration matching, but use the package root for @types.
+    const packageName = !resolvedPath || /(?:^|[/\\])node_modules[/\\]/.test(resolvedPath)
+      ? registryPackageForImport(moduleName, dependencies) : undefined;
+    const typesName = packageName && `@types/${packageName.replace(/^@/, "").replace("/", "__")}`;
+    if (packageName && typesName && !dependencies.has(typesName) && await checkTypesPackageExists(packageName, typesName)) {
       enriched.push({
         ...err,
         code: "MISSING_TYPES_PACKAGE",
         severity: "error",
-        message: `@types/${moduleName} exists on npm — install it with your package manager (e.g. npm install -D @types/${moduleName})`,
+        message: `${typesName} exists on npm — install it with your package manager (e.g. npm install -D ${typesName})`,
         raw: err.raw,
       });
       continue;
@@ -289,11 +289,67 @@ async function enrichTs7016Errors(
   return enriched;
 }
 
-async function findTsc(projectPath: string): Promise<string | null> {
-  const local = path.join(projectPath, "node_modules", ".bin", "tsc");
-  if (fs.existsSync(local)) return local;
-  try { await execa("which", ["tsc"], { timeout: 5000 }); return "tsc"; }
-  catch { return null; }
+interface Tsconfig {
+  files?: unknown[];
+  include?: unknown[];
+  references?: { path: string }[];
+  extends?: string | string[];
+  compilerOptions?: { strict?: boolean };
+}
+
+function readTsconfig(projectPath: string, filename: string): Tsconfig | undefined {
+  const text = readProjectText(projectPath, filename);
+  if (text === null) return undefined;
+  try {
+    // Match strings before stripping comments or trailing commas from JSONC.
+    const json = text
+      .replace(/^\uFEFF/, "")
+      .replace(/"(?:\\[\s\S]|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, token => token.startsWith('"') ? token : " ")
+      .replace(/"(?:\\[\s\S]|[^"\\])*"|,\s*(?=[}\]])/g, token => token.startsWith(",") ? "" : token);
+    return JSON.parse(json) ?? undefined;
+  } catch {
+    return undefined; // Let tsc report invalid configuration.
+  }
+}
+
+function canCheckSolution(projectPath: string, tsconfig: Tsconfig | undefined): boolean {
+  if (!Array.isArray(tsconfig?.references) || tsconfig.references.length === 0) return false;
+  const emptyFiles = Array.isArray(tsconfig.files) && tsconfig.files.length === 0;
+  const emptyInclude = Array.isArray(tsconfig.include) && tsconfig.include.length === 0;
+  const hasNoInputs = emptyFiles && emptyInclude || tsconfig.extends === undefined && (
+    emptyFiles && tsconfig.include === undefined || emptyInclude && tsconfig.files === undefined
+  );
+  if (!hasNoInputs) return false;
+
+  // Forcing --noEmit on a dependency of another referenced project causes TS6310.
+  return tsconfig.references.every(reference => {
+    if (typeof reference?.path !== "string" || !reference.path) return false;
+    const target = path.resolve(projectPath, reference.path);
+    const filename = target.endsWith(".json") ? target : path.join(target, "tsconfig.json");
+    const child = readTsconfig(projectPath, filename);
+    return child !== undefined && (child.references === undefined ||
+      Array.isArray(child.references) && child.references.length === 0);
+  });
+}
+
+async function runTsc(projectPath: string, solution: boolean) {
+  const args = ["--noEmit", "--pretty", "false"];
+  if (solution) args.unshift("--build", "--force");
+  const commands = [
+    { bin: path.join(projectPath, "node_modules", ".bin", "tsc"), args },
+    { bin: "tsc", args },
+    { bin: "npx", args: ["--no", "tsc", ...args] },
+  ];
+  for (const { bin, args: commandArgs } of commands) {
+    const result = await execa(bin, commandArgs, {
+      ...execaCommandEnvironment(),
+      cwd: projectPath, reject: false,
+      timeout: Number.parseInt(process.env.FIXD_COMMAND_TIMEOUT ?? "120000", 10),
+    });
+    if (result.code === "ENOENT" || result.exitCode === 127) continue;
+    if (bin === "npx" && result.exitCode === 1 && /^npm (?:ERR!|error) canceled\s*$/im.test(result.stderr)) continue;
+    return result;
+  }
 }
 
 const typescriptChecker: CheckerPlugin = {
@@ -303,56 +359,50 @@ const typescriptChecker: CheckerPlugin = {
   requires: ["TypeScript"],
   priority: 20,
   canAutoFix: false,
-  description: "Runs tsc --noEmit to find type errors",
+  description: "Checks TypeScript projects and solution configs without emitting compiled files",
 
   async check(projectPath: string): Promise<CheckerResult> {
     const start = Date.now();
-    const errors: any[] = [];
-    const warnings: any[] = [];
+    const warnings: ParsedError[] = [];
 
-    // Check tsconfig strict mode (migrated from fixEnv.ts detectIssues)
-    const tsconfigPath = path.join(projectPath, "tsconfig.json");
-    if (fs.existsSync(tsconfigPath)) {
-      try {
-        const tsconfig = JSON.parse(fs.readFileSync(tsconfigPath, "utf-8"));
-        if (tsconfig.compilerOptions?.strict !== true) {
-          warnings.push({
-            file: "tsconfig.json", severity: "warning",
-            code: "TSCONFIG_STRICT_MISSING",
-            message: "tsconfig.json does not have strict:true. Unsafe TypeScript patterns are allowed.",
-            raw: "TSCONFIG_STRICT_MISSING",
-          });
-        }
-      } catch { /* invalid JSON — package-json checker handles this */ }
+    const tsconfig = readTsconfig(projectPath, "tsconfig.json");
+    const solution = canCheckSolution(projectPath, tsconfig);
+    if (tsconfig && !solution && tsconfig.compilerOptions?.strict !== true) {
+      warnings.push({
+        file: "tsconfig.json", severity: "warning",
+        code: "TSCONFIG_STRICT_MISSING",
+        message: "tsconfig.json does not have strict:true. Unsafe TypeScript patterns are allowed.",
+        raw: "TSCONFIG_STRICT_MISSING",
+      });
     }
 
-    const tsc = await findTsc(projectPath);
-    if (!tsc) return {
-      checker: "typescript", category: "compile",
-      passed: true, errors: [], warnings, skipped: true,
-      skipReason: "tsc not installed", durationMs: Date.now() - start,
-    };
     try {
-      const { stdout, stderr, exitCode } = await execa(tsc, ["--noEmit"], {
-        cwd: projectPath, reject: false, timeout: 60_000,
-      });
+      const result = await runTsc(projectPath, solution);
+      if (!result) return {
+        checker: "typescript", category: "compile",
+        passed: true, errors: [], warnings, skipped: true,
+        status: "unavailable", skipReason: "tsc not installed (tried node_modules/.bin/tsc, PATH, and npx --no tsc)",
+        durationMs: Date.now() - start,
+      };
+      const { stdout, stderr, exitCode } = result;
       const parsed = parseTsc(stdout ?? "", stderr ?? "", projectPath);
       const enriched = await enrichTs7016Errors(parsed, projectPath);
       const errors = enriched.filter(e => e.severity === "error");
-      // Pass/fail based on actual errors found, not exit code.
-      // tsc may exit non-zero for tsconfig warnings that don't produce parseable errors.
       return {
         checker: "typescript", category: "compile",
-        passed: errors.length === 0,
-        errors: enriched.filter(e => e.severity === "error"),
-        warnings: enriched.filter(e => e.severity !== "error"),
+        passed: exitCode === 0 && errors.length === 0,
+        status: exitCode !== 0 && errors.length === 0 ? "error" : errors.length ? "failed" : "passed",
+        errors,
+        ...(exitCode !== 0 && errors.length === 0
+          ? { skipReason: result.timedOut ? "tsc timed out" : (stderr || stdout || "tsc execution failed").slice(0, 400) } : {}),
+        warnings: [...warnings, ...enriched.filter(e => e.severity !== "error")],
         skipped: false, durationMs: Date.now() - start,
       };
     } catch {
       return {
-        checker: "typescript", category: "compile", passed: true,
-        errors: [], warnings: [], skipped: true,
-        skipReason: "tsc execution failed", durationMs: Date.now() - start,
+        checker: "typescript", category: "compile", passed: false,
+        errors: [], warnings, skipped: false,
+        status: "error", skipReason: "tsc execution failed", durationMs: Date.now() - start,
       };
     }
   },

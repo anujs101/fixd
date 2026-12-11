@@ -1,81 +1,64 @@
-// ─── Shared Verification ────────────────────────────────────────────────────
-// Used by both the repair loop (Phase 5) and chat mode (Phase 6) to re-run
-// checkers after a fix and report outcome.
-
-import chalk from "chalk";
-import fs from "node:fs";
-import path from "node:path";
-import { spin, info, success, warn } from "../display.js";
+import { event } from "../session-budget.js";
+import { sessionInteraction } from "../session-interaction.js";
+import { runSemanticChecks } from "../semantic-checks.js";
 import { discoverStack } from "../discovery.js";
 import { filterByStack } from "../checker-loader.js";
 import { buildIssueGraph } from "../issue-graph.js";
-import { updateFromScan, type ProjectMemory } from "../memory.js";
+import { runDiagnostics } from "../diagnostics.js";
+import { normalizeChecks, type CheckRun } from "../verification.js";
 import { scanProject } from "../../../src/actions/scanFiles.js";
+import { detectIssues, type DetectedIssue } from "../../../src/actions/fixEnv.js";
 import type { CheckerPlugin, CheckerResult } from "../checker-types.js";
 
-export interface VerifyResult {
-  outcome: "resolved" | "no_change" | "regression";
-  graph: ReturnType<typeof buildIssueGraph>;
-  results: CheckerResult[];
-  remainingErrors: number;
-  remainingTotal: number;
-  currentMemory: ProjectMemory;
+export async function runPluginChecks(
+    projectPath: string,
+    plugins: CheckerPlugin[],
+    typescriptResult?: CheckerResult,
+): Promise<CheckerResult[]> {
+    const results = await Promise.all(plugins.map(async plugin => {
+        if (plugin.id === "typescript" && typescriptResult) return typescriptResult;
+        return plugin.check(projectPath).catch(() => ({
+            checker: plugin.id, category: plugin.category, passed: false, skipped: false,
+            status: "error" as const, skipReason: "Checker execution failed", errors: [], warnings: [], durationMs: 0,
+        }));
+    }));
+    if (sessionInteraction()) for (const result of results) event("plugin-check", {
+        check: result.checker, status: result.status ?? (result.skipped ? "skipped" : result.passed ? "passed" : "failed"),
+        errors: result.errors.length, warnings: result.warnings.length,
+    });
+    return results;
 }
 
-/**
- * After a fix is applied, re-scan the project, re-run checkers, and report
- * whether the fix resolved, worsened, or had no effect on the issue graph.
- */
-export async function verifyAfterFix(
-  projectPath: string,
-  allPlugins: CheckerPlugin[],
-  currentMemory: ProjectMemory,
-  previousRootCauseCount: number,
-): Promise<VerifyResult> {
-  const verifySpinner = spin("verifying...");
+export function scannerCheck(root: string, issues: DetectedIssue[] | null): CheckRun[] {
+    const errors = (issues ?? []).map(issue => ({
+        code: issue.type, file: issue.file, message: issue.description, raw: issue.description,
+        severity: issue.severity === "HIGH" ? "error" as const : "warning" as const,
+    }));
+    return normalizeChecks(root, "scanner", [{
+        checker: "project", passed: issues !== null && !errors.some(e => e.severity === "error"),
+        skipped: false, status: issues === null ? "error" : undefined,
+        errors: errors.filter(e => e.severity === "error"), warnings: errors.filter(e => e.severity === "warning"),
+    }]);
+}
 
-  // Refresh project state
-  let scan: Awaited<ReturnType<typeof scanProject>> | null = null;
-  try {
-    scan = await scanProject(projectPath).catch(() => null);
-    if (scan) currentMemory = updateFromScan(currentMemory, scan);
-  } catch { /* non-fatal */ }
-
-  try {
-    const freshStack = discoverStack(projectPath, currentMemory.knownStack as any);
-    currentMemory = { ...currentMemory, knownStack: freshStack as any };
-  } catch { /* non-fatal */ }
-
-  // Re-run applicable checkers
-  const activePlugins = filterByStack(allPlugins, currentMemory.knownStack as any);
-  const freshResults = await Promise.all(
-    activePlugins.map(p => p.check(projectPath).catch((err: Error) => ({
-      checker: p.id, category: p.category, passed: false,
-      errors: [{ file: undefined, line: undefined, col: undefined, code: "CHECKER_ERROR", severity: "error" as const, message: err.message, raw: err.message }],
-      warnings: [], skipped: true, skipReason: err.message, durationMs: 0,
-    })))
-  );
-
-  const freshGraph = buildIssueGraph(freshResults, activePlugins);
-  verifySpinner.stop();
-
-  const remainingErrors = freshGraph.rootCauses.filter(n => n.severity === "HIGH").length;
-  const remainingTotal = freshGraph.rootCauses.length;
-  const delta = previousRootCauseCount - remainingTotal;
-
-  const outcome: "resolved" | "no_change" | "regression" =
-    delta > 0 ? "resolved" : delta < 0 ? "regression" : "no_change";
-
-  // Display verification result
-  if (outcome === "resolved") {
-    success(`verification: ${Math.abs(delta)} issue(s) resolved — ${remainingTotal} remaining`);
-  } else if (outcome === "regression") {
-    warn(`verification: ${Math.abs(delta)} new issue(s) introduced — ${remainingTotal} total`);
-  } else if (remainingTotal === 0) {
-    success("verification: all checkers pass — project is clean");
-  } else {
-    info(`verification: no change — ${remainingTotal} issue(s) remain`);
-  }
-
-  return { outcome, graph: freshGraph, results: freshResults, remainingErrors, remainingTotal, currentMemory };
+export async function captureVerification(projectPath: string, allPlugins: CheckerPlugin[], scannerBaseline?: DetectedIssue[]) {
+    const scan = scannerBaseline ? null : await scanProject(projectPath).catch(() => null);
+    const issues = scannerBaseline ?? (scan ? detectIssues(scan, projectPath) : null);
+    const activePlugins = filterByStack(allPlugins, discoverStack(projectPath));
+    const [results, legacy] = await Promise.all([
+        runPluginChecks(projectPath, activePlugins),
+        runDiagnostics(projectPath),
+    ]);
+    const semantic = await runSemanticChecks(projectPath);
+    return {
+        checks: [
+            ...scannerCheck(projectPath, issues),
+            ...normalizeChecks(projectPath, "plugin", results),
+            ...normalizeChecks(projectPath, "legacy", legacy),
+            ...semantic,
+        ],
+        issues: issues ?? [],
+        graph: buildIssueGraph(results, activePlugins),
+        scan,
+    };
 }

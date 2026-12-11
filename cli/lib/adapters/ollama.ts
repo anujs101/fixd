@@ -33,14 +33,19 @@ export async function ollamaFetch(
 
   const res = await fetch(`${endpoint.baseUrl}/api/chat`, {
     method: "POST",
+    signal: payload.signal,
+    redirect: payload.redirect,
     headers,
     body: JSON.stringify(body),
   });
 
+  if (!res.ok) return res;
+
   if (!payload.stream) {
     const data = await res.json() as Record<string, unknown>;
-    const content = (data as any)?.message?.content ?? "";
+    const content = (data as any)?.message?.content;
     const normalized = {
+      usage: { prompt_tokens: (data as any).prompt_eval_count, completion_tokens: (data as any).eval_count },
       choices: [{
         message: { role: "assistant", content },
         finish_reason: (data as any)?.done ? "stop" : "length",

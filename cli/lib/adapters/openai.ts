@@ -11,6 +11,8 @@ export type ChatPayload = {
   model: string;
   messages: { role: string; content: string }[];
   stream?: boolean;
+  signal?: AbortSignal;
+  redirect?: RequestRedirect;
   temperature?: number;
   max_tokens?: number;
 };
@@ -34,7 +36,9 @@ export async function openaiFetch(
 
   return fetch(`${endpoint.baseUrl}/chat/completions`, {
     method: "POST",
+    signal: payload.signal,
+    redirect: payload.redirect,
     headers,
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, signal: undefined, redirect: undefined }),
   });
 }

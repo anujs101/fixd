@@ -100,3 +100,11 @@ Prompt.md
 /claudeCode_system_prompt
 CONTEXT.md
 prompt.md
+
+# Private interview preparation
+/interview-prep/
+FIXD_INTERVIEW_*.md
+FIXD_CONCEPTS_AND_TEACHING.md
+FIXD_CLAIMS_AND_VERIFICATION.md
+FIXD_PERSONAL_CONTRIBUTIONS_QUESTIONS.md
+/docs/improvements/INTERVIEW_CHANGE_SUMMARY.md

@@ -1,3 +1,4 @@
+import { commandEnvironment } from "../../cli/lib/execution-policy.js";
 /**
  * fixEnv.ts — CLI-side atomic fixers
  *
@@ -228,7 +229,7 @@ export async function fixTypescriptNodeTypes(
     const { promisify } = await import("node:util");
     const execAsync = promisify(exec);
     try {
-      await execAsync(installCmd, { cwd: projectPath, timeout: 60_000 });
+      await execAsync(installCmd, { cwd: projectPath, timeout: 60_000, env: commandEnvironment() });
       filesChanged.push("package.json", "node_modules/@types/node");
       diffs.push(simpleDiff("devDependencies", [`"@types/node": "latest"`]));
     } catch (installErr: any) {

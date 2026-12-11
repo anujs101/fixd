@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "test-runner-mode",
+      "symptom": "Asynchronous test cases finish before their assertions run.",
+      "faulty": {"runnerMode": "legacy", "testTimeoutMs": 1000},
+      "expected": {"runnerMode": "await-async", "testTimeoutMs": 1000},
+      "key": "runnerMode",
+      "options": ["legacy", "await-async", "parallel"],
+      "code": "ASYNC_MODE",
+      "evidence": {
+        "graph": "The lifecycle checker points to runnerMode. The short duration is a consequence.",
+        "docs": "The fixture runner waits for returned promises in await-async mode.",
+        "memory": "For this fixture version, switching runner mode preserved timeout behavior."
+      }
+    },
+    {
+      "id": "manifest-output",
+      "symptom": "The fixture consumer cannot parse the generated manifest.",
+      "faulty": {"output": "text", "name": "fixture"},
+      "expected": {"output": "json", "name": "fixture"},
+      "key": "output",
+      "options": ["text", "json", "none"],
+      "code": "MANIFEST_FORMAT",
+      "evidence": {
+        "graph": "A format mismatch at output accounts for both consumer warnings.",
+        "docs": "The consumer expects JSON and uses the output field to select the format.",
+        "memory": "A previous repair left the manifest name intact and selected the structured format."
+      }
+    },
+    {
+      "id": "event-encoding",
+      "symptom": "The event reader receives batches but expects one event per line.",
+      "faulty": {"encoding": "array", "batchSize": 10},
+      "expected": {"encoding": "jsonl", "batchSize": 10},
+      "key": "encoding",
+      "options": ["array", "jsonl", "plain"],
+      "code": "EVENT_ENCODING",
+      "evidence": {
+        "graph": "The reader check identifies encoding before the secondary missing event warning.",
+        "docs": "jsonl writes a JSON value for each line.",
+        "memory": "Changing encoding restored event visibility without changing batchSize."
+      }
+    }
+  ]
+}

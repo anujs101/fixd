@@ -41,21 +41,26 @@ export async function geminiFetch(
   }
 
   // Gemini endpoint format: /v1beta/models/{model}:generateContent
-  const url = `${endpoint.baseUrl}/v1beta/models/${payload.model}:generateContent`;
+  const url = `${endpoint.baseUrl}/v1beta/models/${payload.model}:${payload.stream ? "streamGenerateContent" : "generateContent"}`;
   const keyParam = endpoint.apiKey ? `?key=${endpoint.apiKey}` : "";
   const streamParam = payload.stream ? `${keyParam ? "&" : "?"}alt=sse` : "";
 
   const res = await fetch(`${url}${keyParam}${streamParam}`, {
     method: "POST",
+    signal: payload.signal,
+    redirect: payload.redirect,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
 
+  if (!res.ok) return res;
+
   if (!payload.stream) {
     const data = await res.json() as Record<string, unknown>;
-    const text = (data as any)?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+    const text = (data as any)?.candidates?.[0]?.content?.parts?.[0]?.text;
     const finishReason = (data as any)?.candidates?.[0]?.finishReason ?? "stop";
     const normalized = {
+      usage: { prompt_tokens: (data as any).usageMetadata?.promptTokenCount, completion_tokens: (data as any).usageMetadata?.candidatesTokenCount, prompt_tokens_details: { cached_tokens: (data as any).usageMetadata?.cachedContentTokenCount } },
       choices: [{
         message: { role: "assistant", content: text },
         finish_reason: finishReason,

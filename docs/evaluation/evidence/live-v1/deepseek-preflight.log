@@ -1,0 +1,5 @@
+typescript-config@1: clean and faulty container baselines verified
+missing-dependency@1: clean and faulty container baselines verified
+multiple-errors@1: clean and faulty container baselines verified
+semantic-only@1: clean and faulty container baselines verified
+traceops-followup@1: clean and faulty container baselines verified

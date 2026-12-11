@@ -15,7 +15,9 @@
     "cli/**/*",
     "src/**/*",
     "automation/**/*",
-    "checkers/**/*"
+    "checkers/**/*",
+    "evaluation/live*.ts",
+    "evaluation/replay/**/*.ts"
   ],
   "exclude": [
     "node_modules",

@@ -1,3 +1,13 @@
+import { formatSemanticFailureOutput, runSemanticChecks } from "../semantic-checks.js";
+import { sessionStopReason } from "../session-budget.js";
+import { loadJournal } from "../file-journal.js";
+import { runUndo } from "../../undo.js";
+import { rememberVerifiedRepair } from "../verified-memory.js";
+import { createHash } from "node:crypto";
+import { compareChecks, normalizeChecks, type CheckRun } from "../verification.js";
+import { runDiagnostics } from "../diagnostics.js";
+import { runPluginChecks } from "./verify.js";
+import { readProjectText } from "../project-path.js";
 // ─── Phase 5: Repository-Driven Repair Loop ─────────────────────────────────
 // Iterative fix+verify. Every iteration starts from current filesystem state.
 // Stops when checkers pass or max iterations reached.
@@ -28,15 +38,20 @@ export async function runRepairLoop(
   let checkerGraph = initialGraph;
   let scan = scanResult.scan;
 
-  if (checkerResults.length === 0 || !checkerGraph || checkerGraph.rootCauses.length === 0) return;
+
 
   section("repair loop");
   const MAX_ITERATIONS = 3;
-  const appliedPatchHashes = new Set<string>();
+  const attempted = new Set<string>();
   let prevGraphHash = "";
   let stallCount = 0;
+  let beforeRepair: CheckRun[] | undefined;
+  let patchedFiles: string[] = [];
+  let reviewedTransaction: string | undefined;
 
   for (let iter = 1; iter <= MAX_ITERATIONS; iter++) {
+    const stop = sessionStopReason();
+    if (stop) { warn(stop); break; }
     const verifySpinner = spin(`repair iteration ${iter}/${MAX_ITERATIONS}...`);
 
     // Refresh state from filesystem
@@ -45,7 +60,7 @@ export async function runRepairLoop(
       if (freshScan) { scan = freshScan; currentMemory = updateFromScan(currentMemory, scan); }
     } catch { /* non-fatal */ }
     try {
-      const freshStack = discoverStack(projectPath, currentMemory.knownStack as any);
+      const freshStack = discoverStack(projectPath, beforeRepair ? undefined : checkerPhase.knownStack);
       currentMemory = { ...currentMemory, knownStack: freshStack as any };
     } catch { /* non-fatal */ }
 
@@ -61,27 +76,39 @@ export async function runRepairLoop(
       }
     })(projectPath);
 
-    // Re-run checkers
+    // The initial scan already compiled this state. Recompile after an applied patch.
     const activePlugins = filterByStack(allPlugins, currentMemory.knownStack as any);
-    const freshResults = await Promise.all(
-      activePlugins.map(p => p.check(projectPath).catch((err: Error) => ({
-        checker: p.id, category: p.category, passed: false,
-        errors: [{ file: undefined, line: undefined, col: undefined, code: "CHECKER_ERROR", severity: "error" as const, message: err.message, raw: err.message }],
-        warnings: [], skipped: true, skipReason: err.message, durationMs: 0,
-      })))
-    );
+    const [freshResults, legacy] = await Promise.all([
+      runPluginChecks(projectPath, activePlugins, beforeRepair ? undefined : scanResult.typescriptResult),
+      runDiagnostics(projectPath),
+    ]);
+    const semantic = await runSemanticChecks(projectPath);
+    const semanticOutput = formatSemanticFailureOutput(semantic);
+    const checks = [...normalizeChecks(projectPath, "plugin", freshResults),
+      ...normalizeChecks(projectPath, "legacy", legacy), ...semantic];
     const freshGraph = buildIssueGraph(freshResults, activePlugins);
     verifySpinner.stop();
+    if (semanticOutput) info(semanticOutput);
 
-    const remainingErrors = freshGraph.rootCauses.filter(n => n.severity === "HIGH").length;
-    const remainingTotal = freshGraph.rootCauses.length;
-
-    if (remainingTotal === 0) {
-      success(`repair iteration ${iter}: all checkers pass — project is clean`);
-      checkerResults = freshResults;
-      checkerGraph = freshGraph;
-      break;
+    const remainingErrors = checks.flatMap(check => check.diagnostics).filter(d => d.severity === "error").length;
+    const remainingTotal = checks.flatMap(check => check.diagnostics).length;
+    const verification = beforeRepair && compareChecks(beforeRepair, checks);
+    if (verification) {
+      info(`Repair verification: ${verification.outcome} (${verification.resolved.length} resolved, ${verification.introduced.length} introduced)`);
+      if (verification.outcome === "FIXED") {
+        await rememberVerifiedRepair(projectPath, verification.outcome, verification.resolved, patchedFiles)
+          .catch(() => warn("Could not persist verified repair evidence"));
+      }
+      if (verification.outcome === "REGRESSION" && reviewedTransaction) {
+        warn("Verification found a regression. Review whether to restore the last repair batch.");
+        await runUndo(projectPath, reviewedTransaction);
+      }
+      if (verification.outcome === "REGRESSION" || verification.outcome === "INCONCLUSIVE" || verification.outcome === "FIXED") break;
     }
+    for (const check of semantic) {
+      if (check.status !== "passed") info(`${check.id}: ${check.status} (${check.reason ?? "see configuration"})`);
+    }
+    if (remainingErrors === 0) break;
 
     // Loop detection
     const graphHash = JSON.stringify(freshGraph.rootCauses.map(n => n.id).sort());
@@ -113,9 +140,8 @@ export async function runRepairLoop(
       const errorFiles = [...new Set(freshGraph.rootCauses.filter(rc => rc.file).map(rc => rc.file!))].slice(0, 8);
       const fileContents: string[] = [];
       for (const f of errorFiles) {
-        const fp = path.join(projectPath, f);
-        if (fs.existsSync(fp)) {
-          let content = fs.readFileSync(fp, "utf-8");
+        let content = readProjectText(projectPath, f);
+        if (content !== null) {
           if (f.endsWith(".json") && content.trim().startsWith("{")) {
             try { content = JSON.stringify(JSON.parse(content), null, 2); } catch { /* leave as-is */ }
           }
@@ -129,33 +155,40 @@ export async function runRepairLoop(
         `CURRENT REPOSITORY FILES:`, fileList || "(empty)",
         fileContents.length > 0 ? fileContents.join("\n\n") : "",
         freshReport,
+        ...checks.flatMap(check => check.diagnostics.map(d => `[${d.source}/${d.checker}] ${d.message}`)),
+        semanticOutput,
       ].filter(Boolean).join("\n");
 
       const { resetSession } = await import("../agent.js");
       resetSession();
       setActiveProject(projectPath);
 
-      const responses = await sendMessage(fixPrompt, "diagnose").catch(() => [] as any[]);
+      const responses = await sendMessage(fixPrompt, "diagnose").catch(error => {
+        warn(error instanceof Error ? error.message : "Repair model request failed");
+        return null;
+      });
+      if (!responses) return;
       for (const msg of responses) {
         const clean = (msg.text ?? "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
         if (!clean.includes("<<<WRITE:") && !clean.includes("<<<EDIT:")) continue;
 
-        // Duplicate detection
-        for (const [, wp] of [...clean.matchAll(/<<<WRITE:\s*([^\n>]+)>>>/g)]) {
-          const target = wp.trim();
-          if (repoFiles.has(target)) {
-            const existing = (() => { try { return fs.readFileSync(path.join(projectPath, target), "utf-8"); } catch { return ""; } })();
-            const m = clean.match(new RegExp(`<<<WRITE:\\s*${target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}>>>\\s*([\\s\\S]*?)<<<END>>>`, 'i'));
-            if (m?.[1]?.trim() === existing.trim()) { warn(`Skipping duplicate: ${target}`); continue; }
-          }
+        const errorIds = checks.flatMap(check => check.diagnostics.map(diagnostic => diagnostic.id)).sort();
+        const signature = createHash("sha256").update(JSON.stringify([clean, errorIds, fileContents])).digest("hex");
+        if (attempted.has(signature)) {
+          warn("Repair stopped after repeating a proposal against the same observed diagnostics and files.");
+          info(`Investigate the remaining ${remainingErrors} blocking diagnostic(s) before retrying.`);
+          return;
         }
-        for (const [, ep] of [...clean.matchAll(/<<<EDIT:\s*([^\n>]+)>>>/g)]) {
-          const hash = `${ep.trim()}::${clean.slice(0, 100)}`;
-          if (appliedPatchHashes.has(hash)) { warn(`Skipping duplicate edit: ${ep.trim()}`); continue; }
-          appliedPatchHashes.add(hash);
-        }
+        attempted.add(signature);
 
-        await proposeAndApply(clean, projectPath, { confirmEach: false });
+        const results = await proposeAndApply(clean, projectPath, { mode: "approve-set" });
+        if (!results.some(result => result.applied)) {
+          for (const result of results) warn(`Repair did not apply ${result.path}: ${result.error}`);
+          return;
+        }
+        beforeRepair = checks;
+        patchedFiles = results.filter(result => result.applied).map(result => result.path);
+        reviewedTransaction = (await loadJournal(projectPath).catch(() => null))?.id;
       }
     }
 

@@ -1,3 +1,5 @@
+import { loadJournal, saveJournal } from "../../cli/lib/file-journal.js";
+import { symlinkSync } from "node:fs";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, afterEach, describe, expect, test, vi } from "vitest";
@@ -83,7 +85,7 @@ describe("proposeAndApply and applyPatch", () => {
   afterEach(() => cleanupDir(tmpDir));
 
   test("WRITE creates a new file", async () => {
-    const result = await proposeAndApply("<<<WRITE: src/foo.ts>>>\nhello\n<<<END>>>", tmpDir, { autoApprove: true });
+    const result = await proposeAndApply("<<<WRITE: src/foo.ts>>>\nhello\n<<<END>>>", tmpDir, { mode: "approve-set" });
     expect(result[0].applied).toBe(true);
     expect(readFileSync(join(tmpDir, "src/foo.ts"), "utf-8")).toBe("hello");
   });
@@ -91,13 +93,13 @@ describe("proposeAndApply and applyPatch", () => {
   test("WRITE overwrites existing file", async () => {
     mkdirSync(join(tmpDir, "src"), { recursive: true });
     writeFileSync(join(tmpDir, "src/foo.ts"), "old", "utf-8");
-    await proposeAndApply("<<<WRITE: src/foo.ts>>>\nnew\n<<<END>>>", tmpDir, { autoApprove: true });
+    await proposeAndApply("<<<WRITE: src/foo.ts>>>\nnew\n<<<END>>>", tmpDir, { mode: "approve-set" });
     expect(readFileSync(join(tmpDir, "src/foo.ts"), "utf-8")).toBe("new");
   });
 
   test("EDIT replaces matching text", async () => {
     writeFileSync(join(tmpDir, "file.ts"), "before\nconst x = 1;\nafter\n", "utf-8");
-    const result = await proposeAndApply("<<<EDIT: file.ts>>>\n<<<SEARCH>>>\nconst x = 1;\n<<<REPLACE>>>\nconst x = 2;\n<<<END>>>", tmpDir, { autoApprove: true });
+    const result = await proposeAndApply("<<<EDIT: file.ts>>>\n<<<SEARCH>>>\nconst x = 1;\n<<<REPLACE>>>\nconst x = 2;\n<<<END>>>", tmpDir, { mode: "approve-set" });
     expect(result[0].applied).toBe(true);
     expect(readFileSync(join(tmpDir, "file.ts"), "utf-8")).toBe("before\nconst x = 2;\nafter\n");
   });
@@ -119,19 +121,19 @@ describe("proposeAndApply and applyPatch", () => {
 
   test("DELETE removes file", async () => {
     writeFileSync(join(tmpDir, "old.ts"), "old", "utf-8");
-    const result = await proposeAndApply("<<<DELETE: old.ts>>>", tmpDir, { autoApprove: true });
+    const result = await proposeAndApply("<<<DELETE: old.ts>>>", tmpDir, { mode: "approve-set" });
     expect(result[0].applied).toBe(true);
     expect(existsSync(join(tmpDir, "old.ts"))).toBe(false);
   });
 
   test("DELETE on non-existent file is skipped before apply", async () => {
-    const result = await proposeAndApply("<<<DELETE: old.ts>>>", tmpDir, { autoApprove: true });
+    const result = await proposeAndApply("<<<DELETE: old.ts>>>", tmpDir, { mode: "approve-set" });
     expect(result).toEqual([]);
   });
 
   test("RENAME moves file", async () => {
     writeFileSync(join(tmpDir, "old.ts"), "old", "utf-8");
-    const result = await proposeAndApply("<<<RENAME: old.ts -> new.ts>>>", tmpDir, { autoApprove: true });
+    const result = await proposeAndApply("<<<RENAME: old.ts -> new.ts>>>", tmpDir, { mode: "approve-set" });
     expect(result[0].applied).toBe(true);
     expect(readFileSync(join(tmpDir, "new.ts"), "utf-8")).toBe("old");
     expect(existsSync(join(tmpDir, "old.ts"))).toBe(false);
@@ -141,30 +143,39 @@ describe("proposeAndApply and applyPatch", () => {
     const result = await applyPatch({ op: "create", path: "../../evil.ts", content: "evil" }, tmpDir);
     expect(result.applied).toBe(false);
     expect(result.error).toContain("path traversal rejected");
-    expect(readdirSync(tmpDir)).toEqual([]);
+    expect(readdirSync(tmpDir).filter(name => name !== ".fixd")).toEqual([]);
   });
 
   test("absolute path traversal is rejected", async () => {
     const result = await applyPatch({ op: "create", path: "/tmp/evil.ts", content: "evil" }, tmpDir);
     expect(result.applied).toBe(false);
     expect(result.error).toContain("path traversal rejected");
-    expect(readdirSync(tmpDir)).toEqual([]);
+    expect(readdirSync(tmpDir).filter(name => name !== ".fixd")).toEqual([]);
+  });
+
+  test("rejects links and sensitive paths before editing", async () => {
+    mkdirSync(join(tmpDir, "nested"));
+    symlinkSync("nested", join(tmpDir, "alias"));
+    const alias = await applyPatch({ op: "create", path: "alias/new.ts", content: "fixture" }, tmpDir);
+    const secret = await applyPatch({ op: "create", path: ".env", content: "fixture" }, tmpDir);
+    expect(alias.applied).toBe(false);
+    expect(secret.applied).toBe(false);
+    expect(readdirSync(join(tmpDir, "nested"))).toEqual([]);
   });
 
   test("backup is created before every overwrite", async () => {
     writeFileSync(join(tmpDir, "file.ts"), "old", "utf-8");
     await applyPatch({ op: "create", path: "file.ts", content: "new" }, tmpDir);
-    const lastBackup = readFileSync(join(tmpDir, ".fixd/last-backup"), "utf-8").trim();
-    expect(readFileSync(join(lastBackup, "file.ts"), "utf-8")).toBe("old");
+    const journal = await loadJournal(tmpDir);
+    expect(journal?.entries[0].before?.data).toBe(Buffer.from("old").toString("base64"));
   });
 
   test("backup session contains all files from one apply call", async () => {
     writeFileSync(join(tmpDir, "a.ts"), "a1", "utf-8");
     writeFileSync(join(tmpDir, "b.ts"), "b1", "utf-8");
-    await proposeAndApply("<<<WRITE: a.ts>>>\na2\n<<<END>>>\n<<<WRITE: b.ts>>>\nb2\n<<<END>>>", tmpDir, { autoApprove: true });
-    const lastBackup = readFileSync(join(tmpDir, ".fixd/last-backup"), "utf-8").trim();
-    expect(readFileSync(join(lastBackup, "a.ts"), "utf-8")).toBe("a1");
-    expect(readFileSync(join(lastBackup, "b.ts"), "utf-8")).toBe("b1");
+    await proposeAndApply("<<<WRITE: a.ts>>>\na2\n<<<END>>>\n<<<WRITE: b.ts>>>\nb2\n<<<END>>>", tmpDir, { mode: "approve-set" });
+    const journal = await loadJournal(tmpDir);
+    expect(journal?.entries.map(e => Buffer.from(e.before!.data, "base64").toString())).toEqual(["a1", "b1"]);
   });
 
   test("JSON EDIT uses deepMerge", async () => {
@@ -181,15 +192,15 @@ describe("proposeAndApply and applyPatch", () => {
 
   test("atomic write tmp file is cleaned up on success", async () => {
     await applyPatch({ op: "create", path: "file.ts", content: "ok" }, tmpDir);
-    expect(existsSync(join(tmpDir, "file.ts.fixd.tmp"))).toBe(false);
+    expect(readdirSync(tmpDir).sort()).toEqual([".fixd", "file.ts"]);
   });
 
-  test("atomic write preserves original when rename fails", async () => {
+  test("atomic write does not use a predictable temporary path", async () => {
     writeFileSync(join(tmpDir, "file.ts"), "old", "utf-8");
     mkdirSync(join(tmpDir, "file.ts.fixd.tmp"), { recursive: true });
     const result = await applyPatch({ op: "create", path: "file.ts", content: "new" }, tmpDir);
-    expect(result.applied).toBe(false);
-    expect(readFileSync(join(tmpDir, "file.ts"), "utf-8")).toBe("old");
+    expect(result.applied).toBe(true);
+    expect(readFileSync(join(tmpDir, "file.ts"), "utf-8")).toBe("new");
   });
 
   test("undo restores all files from last backup", async () => {
@@ -203,6 +214,50 @@ describe("proposeAndApply and applyPatch", () => {
       process.chdir(cwd);
     }
     expect(readFileSync(join(tmpDir, "file.ts"), "utf-8")).toBe("old");
+  });
+
+  test("rolls back earlier writes when a later patch cannot apply", async () => {
+    writeFileSync(join(tmpDir, "existing.ts"), "old");
+    const result = await proposeAndApply(
+      "<<<WRITE: new.ts>>>\nnew\n<<<END>>>\n<<<EDIT: existing.ts>>>\n<<<SEARCH>>>\nmissing\n<<<REPLACE>>>\nreplacement\n<<<END>>>",
+      tmpDir, { mode: "approve-set" },
+    );
+    expect(result.every(item => !item.applied)).toBe(true);
+    expect(existsSync(join(tmpDir, "new.ts"))).toBe(false);
+    expect(readFileSync(join(tmpDir, "existing.ts"), "utf8")).toBe("old");
+    expect((await loadJournal(tmpDir))?.status).toBe("rolled-back");
+  });
+
+  test("undo restores create, delete and rename effects as one transaction", async () => {
+    writeFileSync(join(tmpDir, "deleted.ts"), "deleted");
+    writeFileSync(join(tmpDir, "from.ts"), "source");
+    writeFileSync(join(tmpDir, "to.ts"), "destination");
+    const applied = await proposeAndApply(
+      "<<<WRITE: new.ts>>>\nnew\n<<<END>>>\n<<<DELETE: deleted.ts>>>\n<<<RENAME: from.ts -> to.ts>>>",
+      tmpDir, { mode: "approve-set" },
+    );
+    expect(applied.every(item => item.applied)).toBe(true);
+    const cwd = process.cwd();
+    process.chdir(tmpDir);
+    try { await runUndo(); } finally { process.chdir(cwd); }
+    expect(existsSync(join(tmpDir, "new.ts"))).toBe(false);
+    expect(readFileSync(join(tmpDir, "deleted.ts"), "utf8")).toBe("deleted");
+    expect(readFileSync(join(tmpDir, "from.ts"), "utf8")).toBe("source");
+    expect(readFileSync(join(tmpDir, "to.ts"), "utf8")).toBe("destination");
+  });
+
+  test("undo preserves intervening user edits and incomplete journals block new writes", async () => {
+    await applyPatch({ op: "create", path: "file.ts", content: "scaffold" }, tmpDir);
+    writeFileSync(join(tmpDir, "file.ts"), "user content");
+    const cwd = process.cwd();
+    process.chdir(tmpDir);
+    try { await runUndo(); } finally { process.chdir(cwd); }
+    expect(readFileSync(join(tmpDir, "file.ts"), "utf8")).toBe("user content");
+    const journal = (await loadJournal(tmpDir))!;
+    await saveJournal(tmpDir, { ...journal, status: "applying" });
+    const request = await applyPatch({ op: "create", path: "new.ts", content: "x" }, tmpDir);
+    expect(request.error).toContain("incomplete");
+    expect(existsSync(join(tmpDir, "new.ts"))).toBe(false);
   });
 
   test("undo rejects tampered backup path by restoring nothing outside root", async () => {
@@ -232,8 +287,7 @@ describe("proposeAndApply and applyPatch", () => {
   test("backup directory has exactly the files changed in session", async () => {
     writeFileSync(join(tmpDir, "a.ts"), "a1", "utf-8");
     await applyPatch({ op: "create", path: "a.ts", content: "a2" }, tmpDir);
-    const lastBackup = readFileSync(join(tmpDir, ".fixd/last-backup"), "utf-8").trim();
-    expect(readdirSync(lastBackup)).toEqual(["a.ts"]);
+    expect((await loadJournal(tmpDir))?.entries.map(e => e.path)).toEqual(["a.ts"]);
   });
 
   test("DELETE on session-created file is blocked (regression prevention)", async () => {

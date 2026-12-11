@@ -5,6 +5,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { ask } from "./llm.js";
+import { projectFile, readProjectText } from "./project-path.js";
 
 const MAX_FILE_SIZE = 50_000;    // 50 KB per file — skip larger files
 const MAX_TOTAL_TOKENS = 20_000; // rough token budget
@@ -94,7 +95,7 @@ export async function readRelevantFiles(
     // ── Always-read core config files ─────────────────────────────────────────
     for (const f of ALWAYS_READ) {
         if (totalChars >= CHAR_LIMIT) break;
-        const content = await safeRead(path.join(projectRoot, f));
+        const content = readProjectText(projectRoot, f, MAX_FILE_SIZE);
         if (!content) continue;
         const snippet = formatSnippet(f, content);
         sections.push(snippet);
@@ -140,7 +141,10 @@ export async function readRelevantFiles(
 
     // ── Dedupe candidate paths (relative), then relevance-score ───────────────
     const seen = new Set(ALWAYS_READ);
-    const uniquePaths = [...new Set(candidatePaths)];
+    const uniquePaths = [...new Set(candidatePaths)].filter(file => {
+        try { projectFile(projectRoot, path.relative(projectRoot, file)); return true; }
+        catch { return false; }
+    });
     const relCandidates = uniquePaths.map((p) => path.relative(projectRoot, p));
 
     // Change 7: score file relevance — skip model call if too few candidates
@@ -163,7 +167,7 @@ export async function readRelevantFiles(
         }
         seen.add(rel);
 
-        const content = await safeRead(filePath);
+        const content = readProjectText(projectRoot, filePath, MAX_FILE_SIZE);
         if (!content) continue;
 
         const snippet = formatSnippet(rel, content.slice(0, MAX_FILE_SIZE));
@@ -194,16 +198,6 @@ export function normRelPath(p: string): string {
 
 function formatSnippet(rel: string, content: string): string {
     return `FILE: ${rel}\n\`\`\`\n${content}\n\`\`\``;
-}
-
-async function safeRead(filePath: string): Promise<string | null> {
-    try {
-        const stat = await fs.stat(filePath);
-        if (stat.size > MAX_FILE_SIZE) return null;
-        return await fs.readFile(filePath, "utf-8");
-    } catch {
-        return null;
-    }
 }
 
 async function listFiles(dir: string, exts: string[]): Promise<string[]> {

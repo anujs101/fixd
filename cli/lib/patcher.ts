@@ -1,18 +1,18 @@
+import { sessionInteraction } from "./session-interaction.js";
+import { consumeBudget, event } from "./session-budget.js";
+import { beginJournal, image, replaceFile, restoreJournal, saveJournal, withJournalLock } from "./file-journal.js";
 // ─── fixd patcher ─────────────────────────────────────────────────────────────
 // Parses agent-proposed file operations from structured markers, previews them
 // as colored diffs, and applies them atomically with user approval.
 //
 // Security: all resolved paths are validated to be within projectRoot.
-// Safety:   original files are backed up to .fixd/backups/<session>/ before
-//           every write, enabling `fixd undo` to restore them.
+// Recovery: each approved file batch records before and after images.
 
 import fs from "node:fs/promises";
-import fsSync from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { projectFile } from "./project-path.js";
 import path from "node:path";
-import os from "node:os";
-import chalk from "chalk";
 import { printFix, confirm, success, warn } from "./display.js";
-import { execa } from "execa";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -24,6 +24,25 @@ export type PatchOperation =
     | { op: "append";  path: string; content: string }
     | { op: "prepend"; path: string; content: string };
 
+function checkedPatch(value: PatchOperation): PatchOperation {
+    if (!value || typeof value !== "object" || typeof value.path !== "string" ||
+        value.path.length === 0 || value.path.length > 4096) throw new Error("Invalid patch target");
+    const text = (field: unknown): field is string => typeof field === "string" && Buffer.byteLength(field) <= 512_000;
+    switch (value.op) {
+        case "edit":
+            if (!text(value.search) || !value.search.trim() || !text(value.replace)) break;
+            return { op: "edit", path: value.path, search: value.search, replace: value.replace };
+        case "rename":
+            if (typeof value.to !== "string" || !value.to || value.to.length > 4096) break;
+            return { op: "rename", path: value.path, to: value.to };
+        case "create": case "append": case "prepend":
+            if (!text(value.content)) break;
+            return { op: value.op, path: value.path, content: value.content };
+        case "delete": return { op: "delete", path: value.path };
+    }
+    throw new Error("Malformed or unsupported patch action");
+}
+
 export interface PatchResult {
     op: PatchOperation["op"];
     path: string;
@@ -32,76 +51,20 @@ export interface PatchResult {
     error?: string;
 }
 
-export interface ApplyOptions {
-    autoApprove?: boolean;
-    confirmEach?: boolean;
-    confirmAll?: boolean;
-    onPreview?: (diff: string, op: PatchOperation) => Promise<boolean>;
-}
+export type PatchPolicy =
+    | { mode: "read-only" }
+    | { mode: "preview" }
+    | { mode: "approve-each" }
+    | { mode: "approve-set" }
+    | { mode: "automatic"; scope: "new-files" };
 
 export interface ParseResult {
     operations: PatchOperation[];
     parseErrors: string[];
 }
 
-// ─── Path traversal guard ─────────────────────────────────────────────────────
-
-/**
- * Ensures a resolved absolute path is strictly inside projectRoot.
- * Rejects `..`-escape attempts from LLM-generated paths.
- */
-function assertWithinRoot(abs: string, projectRoot: string, opPath: string): string | null {
-    const root = path.resolve(projectRoot);
-    const resolved = path.resolve(abs);
-    // Allow exact match (projectRoot itself) or any child
-    if (resolved !== root && !resolved.startsWith(root + path.sep)) {
-        return `path traversal rejected: "${opPath}" resolves outside project root`;
-    }
-    return null; // OK
-}
-
-// ─── Backup system ────────────────────────────────────────────────────────────
-//
-// One backup session per patcher module lifetime (= one fixd command invocation).
-// Files are copied to .fixd/backups/<ISO-timestamp>/ before their first overwrite.
-// The path of the latest backup dir is written to .fixd/last-backup for `fixd undo`.
-
-let _sessionBackupDir: string | null = null;
-
-// ─── Session-created file tracking (Fix: regression prevention) ──────────────
-// Files created during this session. Delete operations targeting these files
-// are blocked — the agent cannot delete a file it created earlier in the same
-// session as a "fix" for the file not working.
+// Tracks files introduced by WRITE during the current CLI session.
 const _sessionCreatedFiles = new Set<string>();
-
-function getSessionBackupDir(projectRoot: string): string {
-    if (!_sessionBackupDir) {
-        const ts = new Date().toISOString().replace(/[:.]/g, "-");
-        _sessionBackupDir = path.join(projectRoot, ".fixd", "backups", ts);
-    }
-    return _sessionBackupDir;
-}
-
-/**
- * Copy `abs` into the session backup dir (mirroring relative structure).
- * Records the backup dir path in .fixd/last-backup for undo.
- * Never throws.
- */
-async function backupFile(abs: string, projectRoot: string): Promise<void> {
-    try {
-        const backupDir = getSessionBackupDir(projectRoot);
-        const rel = path.relative(projectRoot, abs);
-        const dest = path.join(backupDir, rel);
-        await fs.mkdir(path.dirname(dest), { recursive: true });
-        await fs.copyFile(abs, dest);
-        // Record the session backup dir so `fixd undo` can find it
-        const lastBackupFile = path.join(projectRoot, ".fixd", "last-backup");
-        await fs.mkdir(path.dirname(lastBackupFile), { recursive: true });
-        await fs.writeFile(lastBackupFile, backupDir, "utf-8");
-    } catch {
-        // Backup failure is non-fatal — warn only
-    }
-}
 
 // ─── Parser ───────────────────────────────────────────────────────────────────
 
@@ -159,9 +122,8 @@ export function parsePatchOperations(agentText: string): ParseResult {
 // ─── Atomic write helper ──────────────────────────────────────────────────────
 
 async function atomicWrite(filePath: string, content: string): Promise<void> {
-    const tmp = `${filePath}.fixd.tmp`;
-    await fs.writeFile(tmp, content, "utf-8");
-    await fs.rename(tmp, filePath);
+    const mode = await fs.stat(filePath).then(stat => stat.mode & 0o777).catch(() => 0o600);
+    await replaceFile(filePath, content, mode);
 }
 
 // ─── Diff helpers ─────────────────────────────────────────────────────────────
@@ -197,15 +159,23 @@ function contextDiff(original: string, search: string, replace: string): string 
 // ─── Preview ──────────────────────────────────────────────────────────────────
 
 export async function previewPatch(op: PatchOperation, projectRoot: string): Promise<string> {
-    const abs = path.resolve(projectRoot, op.path);
-
     try {
+        const abs = projectFile(projectRoot, op.path);
+        if (op.op === "rename") projectFile(projectRoot, op.to);
         switch (op.op) {
             case "create": {
-                return prefixLines(op.content.split("\n"), "+ ");
+                const original = await fs.readFile(abs, "utf-8").catch(() => null);
+                const added = prefixLines(op.content.split("\n"), "+ ");
+                return original === null ? added : `${prefixLines(original.split("\n"), "- ")}\n${added}`;
             }
             case "edit": {
                 const original = await fs.readFile(abs, "utf-8").catch(() => "");
+                if (op.path.endsWith(".json")) {
+                    try {
+                        const current = JSON.parse(original);
+                        return generateJsonDiff(current, deepMerge(current, JSON.parse(op.replace)));
+                    } catch { /* Show the literal edit when it is not a JSON merge. */ }
+                }
                 return contextDiff(original, op.search, op.replace);
             }
             case "delete": {
@@ -314,7 +284,6 @@ async function applyJsonPatch(
         const newContent = JSON.stringify(merged, null, 2) + "\n";
         const diff = generateJsonDiff(current, merged);
 
-        await backupFile(abs, projectRoot);
         await atomicWrite(abs, newContent);
 
         return { op: "edit", path: op.path, applied: true, diff };
@@ -343,20 +312,6 @@ async function applyStringPatch(
     const idx = content.indexOf(op.search);
     if (idx !== -1) {
         const updated = content.slice(0, idx) + op.replace + content.slice(idx + op.search.length);
-        // Fix 1: Pre-apply Prisma validation for edits
-        if (op.path.endsWith(".prisma") || op.path.includes("prisma/schema.prisma")) {
-          const prismaErr = await validatePrismaSchema(updated, projectRoot);
-          if (prismaErr) {
-            // Extract env var name from prisma error so agent knows what to fix
-            const envMatch = prismaErr.match(/Environment variable not found:\s*(\w+)/i);
-            const hint = envMatch
-              ? ` — set ${envMatch[1]} in .env first, then re-propose this edit`
-              : "";
-            return { op: "edit", path: op.path, applied: false, diff: "",
-              error: `Prisma schema invalid: ${prismaErr.slice(0, 200)}${hint}` };
-          }
-        }
-        await backupFile(abs, projectRoot);
         await atomicWrite(abs, updated);
         markNormalizedApplied(op);
         const diff = contextDiff(content, op.search, op.replace);
@@ -370,7 +325,6 @@ async function applyStringPatch(
     if (normIdx !== -1) {
         const normReplace = normalizeWs(op.replace);
         const updated = normOrig.slice(0, normIdx) + normReplace + normOrig.slice(normIdx + normSearch.length);
-        await backupFile(abs, projectRoot);
         await atomicWrite(abs, updated);
         markNormalizedApplied(op);
         const diff = contextDiff(content, op.search, op.replace);
@@ -387,41 +341,6 @@ async function applyStringPatch(
     };
 }
 
-
-// ─── Pre-apply Prisma validation (Fix 1) ─────────────────────────────────────
-
-async function validatePrismaSchema(proposedContent: string, projectRoot: string): Promise<string | null> {
-  const tmpDir = fsSync.mkdtempSync(path.join(os.tmpdir(), "fixd-prisma-"));
-  const tmpSchema = path.join(tmpDir, "schema.prisma");
-  try {
-    await fs.writeFile(tmpSchema, proposedContent, "utf-8");
-    let env: Record<string, string> | undefined;
-    const envPath = path.join(projectRoot, ".env");
-    if (fsSync.existsSync(envPath)) {
-      const envRaw = await fs.readFile(envPath, "utf-8");
-      env = {};
-      for (const line of envRaw.split("\n")) {
-        const t = line.trim();
-        if (!t || t.startsWith("#")) continue;
-        const eq = t.indexOf("=");
-        if (eq > 0) env[t.slice(0, eq).trim()] = t.slice(eq + 1).trim();
-      }
-    }
-    const prismaBin = fsSync.existsSync(path.join(projectRoot, "node_modules", ".bin", "prisma"))
-      ? path.join(projectRoot, "node_modules", ".bin", "prisma") : "npx prisma";
-    const { stderr, exitCode } = await execa(prismaBin, ["validate"], {
-      cwd: tmpDir,
-      env: { ...process.env, ...env, DATABASE_URL: env?.DATABASE_URL ?? "file:./dev.db" },
-      reject: false, timeout: 15_000,
-    });
-    if (exitCode !== 0 && stderr) return stderr.slice(0, 500).trim();
-    return null;
-  } catch (err: any) {
-    return `Prisma validation unavailable: ${err.message}`;
-  } finally {
-    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-  }
-}
 
 // ─── Normalized dedup (Fix 2) ─────────────────────────────────────────────────
 
@@ -458,34 +377,16 @@ function isNormalizedDuplicate(op: PatchOperation): boolean {
   return false;
 }
 
-export async function applyPatch(op: PatchOperation, projectRoot: string): Promise<PatchResult> {
-    const abs = path.resolve(projectRoot, op.path);
-
-    // ── Path traversal guard (5.2) ────────────────────────────────────────────
-    const traversalErr = assertWithinRoot(abs, projectRoot, op.path);
-    if (traversalErr) {
-        return { op: op.op, path: op.path, applied: false, diff: "", error: traversalErr };
-    }
-
+async function mutatePatch(op: PatchOperation, projectRoot: string): Promise<PatchResult> {
     try {
+        const abs = projectFile(projectRoot, op.path);
         switch (op.op) {
             case "create": {
-                // Fix 1: Pre-apply Prisma validation
-                if (op.path.endsWith(".prisma") || op.path.includes("prisma/schema.prisma")) {
-                  const prismaErr = await validatePrismaSchema(op.content, projectRoot);
-                  if (prismaErr) {
-                    const envMatch = prismaErr.match(/Environment variable not found:\s*(\w+)/i);
-                    const hint = envMatch ? ` — add ${envMatch[1]} to .env first, then retry` : "";
-                    return { op: "create", path: op.path, applied: false, diff: "",
-                      error: `Prisma schema invalid: ${prismaErr.slice(0, 200)}${hint}` };
-                  }
-                }
                 // Fix 2: Normalized duplicate detection (check only — don't mark yet)
                 if (checkNormalizedDuplicate(op)) return { op: "create", path: op.path, applied: false, diff: "",
                   error: "Skipped: semantically identical patch already attempted" };
                 const exists = await fs.stat(abs).then(() => true).catch(() => false);
                 if (exists) {
-                    await backupFile(abs, projectRoot);
                     await fs.mkdir(path.dirname(abs), { recursive: true });
                     await atomicWrite(abs, op.content);
                     markNormalizedApplied(op);
@@ -519,18 +420,13 @@ export async function applyPatch(op: PatchOperation, projectRoot: string): Promi
                 }
                 let content = "";
                 try { content = await fs.readFile(abs, "utf-8"); } catch { /* gone already */ }
-                await backupFile(abs, projectRoot);
                 await fs.unlink(abs);
                 const diff = prefixLines(content.split("\n"), "- ");
                 return { op: "delete", path: op.path, applied: true, diff };
             }
 
             case "rename": {
-                const dest = path.resolve(projectRoot, op.to);
-                // Guard destination too
-                const destErr = assertWithinRoot(dest, projectRoot, op.to);
-                if (destErr) return { op: op.op, path: op.path, applied: false, diff: "", error: destErr };
-                await backupFile(abs, projectRoot);
+                const dest = projectFile(projectRoot, op.to);
                 await fs.mkdir(path.dirname(dest), { recursive: true });
                 await fs.rename(abs, dest);
                 return { op: "rename", path: op.path, applied: true, diff: `  ${op.path} → ${op.to}` };
@@ -542,7 +438,6 @@ export async function applyPatch(op: PatchOperation, projectRoot: string): Promi
                 const updated = existing.endsWith("\n")
                     ? existing + op.content
                     : existing + "\n" + op.content;
-                await backupFile(abs, projectRoot);
                 await atomicWrite(abs, updated);
                 const diff = prefixLines(op.content.split("\n"), "+ ");
                 return { op: "append", path: op.path, applied: true, diff };
@@ -552,7 +447,6 @@ export async function applyPatch(op: PatchOperation, projectRoot: string): Promi
                 let existing = "";
                 try { existing = await fs.readFile(abs, "utf-8"); } catch { /* new file */ }
                 const updated = op.content + "\n" + existing;
-                await backupFile(abs, projectRoot);
                 await atomicWrite(abs, updated);
                 const diff = prefixLines(op.content.split("\n"), "+ ");
                 return { op: "prepend", path: op.path, applied: true, diff };
@@ -568,64 +462,151 @@ export async function applyPatch(op: PatchOperation, projectRoot: string): Promi
 
 // ─── Apply patch set ──────────────────────────────────────────────────────────
 
+function targets(op: PatchOperation): string[] {
+    return op.op === "rename" ? [op.path, op.to] : [op.path];
+}
+
+async function fileState(root: string, relative: string): Promise<string | null> {
+    const absolute = projectFile(root, relative);
+    try {
+        const stat = await fs.lstat(absolute);
+        if (!stat.isFile()) throw new Error("Patch target is not a regular file");
+        const bytes = await fs.readFile(absolute);
+        return [stat.dev, stat.ino, stat.mode, createHash("sha256").update(bytes).digest("hex")].join(":");
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw error;
+    }
+}
+
 export async function applyPatchSet(
     ops: PatchOperation[],
     projectRoot: string,
-    options: ApplyOptions = {}
+    policy: PatchPolicy = { mode: "approve-each" },
 ): Promise<PatchResult[]> {
-    const results: PatchResult[] = [];
-    if (ops.length === 0) return results;
+    const batchId = randomUUID();
+    let operations: PatchOperation[];
+    const reject = (op: PatchOperation, error: string, diff = ""): PatchResult =>
+        ({ op: op.op, path: op.path, applied: false, diff, error });
 
-    const { autoApprove, confirmAll, onPreview } = options;
-    const confirmEach = options.confirmEach ?? (!autoApprove && !confirmAll);
-
-    if (confirmAll) {
-        console.log();
-        for (const op of ops) {
-            const diff = await previewPatch(op, projectRoot);
-            printFix(`${op.op}: ${op.path}`, diff);
-        }
-        const go = await confirm(`apply all ${ops.length} change(s)?`);
-        if (!go) {
-            for (const op of ops) {
-                results.push({ op: op.op, path: op.path, applied: false, diff: "", error: "declined" });
-            }
-            return results;
-        }
-        for (const op of ops) {
-            const r = await applyPatch(op, projectRoot);
-            results.push(r);
-        }
+    try { operations = ops.map(checkedPatch); }
+    catch (error) { return ops.map(op => reject(op, (error as Error).message)); }
+    const interaction = sessionInteraction();
+    if (interaction && !interaction.allowPatch(operations.map(op => ({ op: op.op, files: targets(op) }))))
+        return operations.map(op => reject(op, "Action is outside the session policy"));
+    if (policy.mode === "read-only") return operations.map(op => reject(op, "read-only"));
+    if (operations.length === 0) return [];
+    if (policy.mode === "approve-each" && operations.length > 1) {
+        const results: PatchResult[] = [];
+        for (const op of operations) results.push(...await applyPatchSet([op], projectRoot, policy));
         return results;
     }
 
-    for (const op of ops) {
-        const diff = await previewPatch(op, projectRoot);
-
-        let approved = autoApprove ?? false;
-
-        if (!approved && onPreview) {
-            approved = await onPreview(diff, op);
-        } else if (!approved && confirmEach) {
-            printFix(`${op.op}: ${op.path}`, diff);
-            approved = await confirm("apply this change?");
+    let prepared: Array<{ op: PatchOperation; files: string[]; states: Array<string | null>; diff: string }>;
+    try {
+        const seen = new Set<string>();
+        prepared = [];
+        for (const op of operations) {
+            const files = targets(op);
+            for (const file of files) {
+                const key = path.resolve(projectRoot, file);
+                if (seen.has(key)) throw new Error("Overlapping actions require separate approvals");
+                seen.add(key);
+            }
+            const states = await Promise.all(files.map(file => fileState(projectRoot, file)));
+            if (policy.mode === "automatic" &&
+                (op.op !== "create" || states[0] !== null)) {
+                throw new Error("Automatic scaffolding only permits creating new files");
+            }
+            const diff = await previewPatch(op, projectRoot);
+            prepared.push({ op, files, states, diff });
         }
-
-        if (!approved) {
-            results.push({ op: op.op, path: op.path, applied: false, diff, error: "declined" });
-            continue;
-        }
-
-        const r = await applyPatch(op, projectRoot);
-        if (r.applied) {
-            success(`applied: ${op.path}`);
-        } else if (r.error) {
-            warn(`skipped ${op.path}: ${r.error}`);
-        }
-        results.push(r);
+    } catch (error) {
+        return operations.map(op => reject(op, (error as Error).message));
     }
 
-    return results;
+    if (policy.mode !== "automatic") {
+        for (const { op, diff } of prepared) printFix(`${op.op}: ${op.path}`, diff);
+    }
+    if (policy.mode === "preview") {
+        return prepared.map(({ op, diff }) => reject(op, "preview-only", diff));
+    }
+    if (policy.mode !== "automatic") {
+        const question = policy.mode === "approve-set"
+            ? `apply these ${operations.length} reviewed change(s)?`
+            : "apply this change?";
+        const approved = await confirm(question);
+        event("patch-approval", { batchId, approved, actions: operations.length });
+        if (!approved) {
+            return prepared.map(({ op, diff }) => reject(op, "declined", diff));
+        }
+    }
+
+    async function unchanged(item: typeof prepared[number]): Promise<boolean> {
+        try {
+            const current = await Promise.all(item.files.map(file => fileState(projectRoot, file)));
+            return current.every((state, index) => state === item.states[index]);
+        } catch {
+            return false;
+        }
+    }
+
+    for (const item of prepared) {
+        if (!(await unchanged(item))) {
+            return prepared.map(({ op, diff }) => reject(op, "File state changed. Review a fresh proposal.", diff));
+        }
+    }
+
+    return applyTransaction(operations, projectRoot, index => unchanged(prepared[index]));
+}
+
+export async function applyPatch(op: PatchOperation, projectRoot: string): Promise<PatchResult> {
+    try {
+        return (await applyTransaction([checkedPatch(op)], projectRoot, async () => true))[0];
+    } catch (error) {
+        return { op: op.op, path: op.path, applied: false, diff: "", error: (error as Error).message };
+    }
+}
+
+async function applyTransaction(ops: PatchOperation[], root: string, unchanged: (index: number) => Promise<boolean>): Promise<PatchResult[]> {
+    const rejected = (op: PatchOperation, error: string): PatchResult =>
+        ({ op: op.op, path: op.path, applied: false, diff: "", error });
+    try {
+        consumeBudget({ repairs: 1, toolCalls: ops.length });
+        return await withJournalLock(root, async () => {
+            for (const index of ops.keys()) {
+                if (!(await unchanged(index))) return ops.map(op => rejected(op, "File state changed. Review a fresh proposal."));
+            }
+            const journal = await beginJournal(root, ops.flatMap(targets));
+            const results: PatchResult[] = [];
+            for (const [index, op] of ops.entries()) {
+                const result = await unchanged(index)
+                    ? await mutatePatch(op, root)
+                    : rejected(op, "File state changed. Review a fresh proposal.");
+                if (!result.applied) {
+                    await restoreJournal(root, journal);
+                    event("patch-batch", { transaction: journal.id, actions: ops.length, applied: false });
+                    clearNormalizedPatchHistory();
+                    _sessionCreatedFiles.clear();
+                    return ops.map((pending, i) => rejected(pending, i === index
+                        ? result.error ?? "Action failed"
+                        : i < index ? "Rolled back after a failed action" : "Earlier action failed"));
+                }
+                for (const entry of journal.entries) {
+                    if (targets(op).includes(entry.path)) entry.after = await image(root, entry.path);
+                }
+                await saveJournal(root, journal);
+                results.push(result);
+            }
+            journal.status = "committed";
+            await saveJournal(root, journal);
+            event("patch-batch", { transaction: journal.id, actions: results.length, applied: true });
+            for (const result of results) success(`applied: ${result.path}`);
+            return results;
+        });
+    } catch (error) {
+        return ops.map(op => rejected(op, (error as Error).message));
+    }
 }
 
 // ─── extractPatchesFromResponse ───────────────────────────────────────────────
@@ -642,11 +623,12 @@ export async function extractPatchesFromResponse(
 
     const valid: PatchOperation[] = [];
     for (const op of operations) {
-        // Path traversal pre-filter
-        const abs = path.resolve(projectRoot, op.path);
-        const traversalErr = assertWithinRoot(abs, projectRoot, op.path);
-        if (traversalErr) {
-            warn(`patcher: ${traversalErr}`);
+        let abs: string;
+        try {
+            abs = projectFile(projectRoot, op.path);
+            if (op.op === "rename") projectFile(projectRoot, op.to);
+        } catch (error) {
+            warn(`patcher: ${(error as Error).message}`);
             continue;
         }
 
@@ -668,18 +650,14 @@ export async function extractPatchesFromResponse(
 export async function proposeAndApply(
     agentText: string,
     projectRoot: string,
-    options: ApplyOptions = { confirmEach: true }
+    policy: PatchPolicy = { mode: "approve-each" }
 ): Promise<PatchResult[]> {
     const ops = await extractPatchesFromResponse(agentText, projectRoot);
     if (ops.length === 0) return [];
-    return applyPatchSet(ops, projectRoot, options);
+    return applyPatchSet(ops, projectRoot, policy);
 }
 
-// ─── resetBackupSession — call at the start of each command ──────────────────
-// Clears the module-level session backup dir so each command gets its own
-// backup session rather than accumulating into a single one.
-
+/** Reset session-scoped deletion protection. The durable journal is kept. */
 export function resetBackupSession(): void {
-    _sessionBackupDir = null;
     _sessionCreatedFiles.clear();
 }

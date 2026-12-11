@@ -1,3 +1,4 @@
+import { projectFile } from "./project-path.js";
 // ─── fixd persistent memory ──────────────────────────────────────────────────
 // Stores project history in .fixd/memory.json — injected into every LLM prompt.
 
@@ -128,10 +129,6 @@ function emptyMemory(projectRoot: string): ProjectMemory {
     };
 }
 
-function memoryFilePath(projectRoot: string): string {
-    return path.join(projectRoot, MEMORY_DIR, MEMORY_FILENAME);
-}
-
 function pruneStackPatterns(memory: ProjectMemory): void {
     const patterns = memory.stackPatterns ?? [];
     if (patterns.length <= MIN_PATTERNS_TO_KEEP) {
@@ -165,9 +162,9 @@ function pruneStackPatterns(memory: ProjectMemory): void {
 /** Load memory from disk. Returns empty memory if file missing. Never throws. */
 export async function loadMemory(projectRoot: string): Promise<ProjectMemory> {
     try {
-        const raw = await fs.readFile(memoryFilePath(projectRoot), "utf-8");
+        const raw = await fs.readFile(projectFile(projectRoot, ".fixd/memory.json", true), "utf-8");
         // Safe migration: old schema without causalChain gets [] default from emptyMemory
-        return { ...emptyMemory(projectRoot), ...JSON.parse(raw) };
+        return { ...emptyMemory(projectRoot), ...JSON.parse(raw), projectRoot };
     } catch {
         return emptyMemory(projectRoot);
     }
@@ -181,17 +178,17 @@ export async function saveMemory(memory: ProjectMemory): Promise<void> {
     pruneStackPatterns(memory);
 
     try {
-        const dir = path.join(memory.projectRoot, MEMORY_DIR);
+        const fp = projectFile(memory.projectRoot, ".fixd/memory.json", true);
+        const dir = path.dirname(fp);
         await fs.mkdir(dir, { recursive: true });
 
         // S2: Auto-gitignore .fixd/ so memory.json is never accidentally committed
-        const gitignorePath = path.join(dir, ".gitignore");
+        const gitignorePath = projectFile(memory.projectRoot, ".fixd/.gitignore", true);
         try {
             await fs.writeFile(gitignorePath, "*\n", { flag: "wx" }); // wx = only create, never overwrite
         } catch { /* already exists */ }
 
-        const fp  = memoryFilePath(memory.projectRoot);
-        const tmp = `${fp}.tmp`;
+        const tmp = projectFile(memory.projectRoot, ".fixd/memory.json.tmp", true);
         await fs.writeFile(tmp, JSON.stringify(memory, null, 2), "utf-8");
         await fs.rename(tmp, fp);
     } catch (err: any) {
@@ -393,10 +390,10 @@ export function formatMemoryForPrompt(memory: ProjectMemory): string {
     const relevantPatterns = patterns.filter((p) => p.confidence > 0.5).slice(0, 5);
     if (relevantPatterns.length > 0) {
         lines.push("");
-        lines.push("--- STACK PATTERNS (proven fixes for this type of project) ---");
+        lines.push("--- LEGACY STACK NOTES (unverified heuristics) ---");
         for (const p of relevantPatterns) {
             lines.push(
-                `[${p.stack}] ${p.issueType} → "${p.fixDescription}" (confidence: ${(p.confidence * 100).toFixed(0)}%, seen ${p.seenCount}x)`
+                `[${p.stack}] ${p.issueType} → "${p.fixDescription}" (heuristic score: ${p.confidence.toFixed(2)}, seen ${p.seenCount}x)`
             );
         }
         lines.push("--- END STACK PATTERNS ---");

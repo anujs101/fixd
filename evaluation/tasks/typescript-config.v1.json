@@ -1,0 +1,72 @@
+{
+  "id": "typescript-config",
+  "version": 1,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "tsconfig.json": "{\"compilerOptions\":{\"module\":\"NodeNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true},\"files\":[\"sample.ts\"]}",
+      "sample.ts": "export const value: number = 1;\n",
+      "package.json": "{\"name\":\"typescript-config\",\"private\":true}\n"
+    },
+    "fault": {
+      "tsconfig.json": "{\"compilerOptions\":{\"module\":\"ESNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true},\"files\":[\"sample.ts\"]}"
+    }
+  },
+  "fault": "TypeScript rejects a mismatched module and resolver.",
+  "groundTruth": "Keep NodeNext resolution and align the module compiler option.",
+  "diagnostics": [
+    {
+      "id": "compile",
+      "executable": "tsc",
+      "args": [
+        "--noEmit",
+        "--pretty",
+        "false"
+      ],
+      "timeoutMs": 8000
+    }
+  ],
+  "checks": [
+    {
+      "id": "compile",
+      "executable": "tsc",
+      "args": [
+        "--noEmit",
+        "--pretty",
+        "false"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "TS5110"
+    }
+  ],
+  "evidence": [
+    "TS5110"
+  ],
+  "allowed": [
+    "tsconfig.json"
+  ],
+  "protected": [
+    "sample.ts",
+    "package.json"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": true
+  },
+  "model": {
+    "fixtureResponse": "<<<EDIT: tsconfig.json>>>\n<<<SEARCH>>>\n{\"compilerOptions\":{\"module\":\"ESNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true},\"files\":[\"sample.ts\"]}\n<<<REPLACE>>>\n{\"compilerOptions\":{\"module\":\"NodeNext\"}}\n<<<END>>>",
+    "route": "doctor-config",
+    "maxOutput": 4096
+  },
+  "budgets": {
+    "requests": 6,
+    "inputBytes": 150000,
+    "outputTokens": 24576,
+    "toolCalls": 20,
+    "repairs": 3,
+    "timeoutMs": 30000
+  }
+}

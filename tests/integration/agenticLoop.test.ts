@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+vi.mock("../../cli/lib/semantic-checks.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../cli/lib/semantic-checks.js")>(),
+  runSemanticChecks: async () => [],
+}));
+
+vi.mock("../../cli/lib/versionCheck.js", () => ({ checkForUpdate: async () => {} }));
+vi.mock("../../cli/lib/session-budget.js", async importOriginal => {
+  const actual = await importOriginal<typeof import("../../cli/lib/session-budget.js")>();
+  return { ...actual, withSessionBudget: (run: () => Promise<unknown>) => actual.withSessionBudget(run) };
+});
+
 const loopState = vi.hoisted(() => ({
   responses: [] as string[],
   appliedPatchCount: 0,
@@ -132,7 +143,7 @@ describe("agentic loop state", () => {
       "<<<EDIT: src/index.ts>>>\n<<<SEARCH>>>\nold\n<<<REPLACE>>>\nnew\n<<<END>>>",
       "done after duplicate skip",
     );
-    await runDoctor("/tmp/project", false, false);
+    await runDoctor(process.cwd(), false, false);
     const patchApplyCalls = vi.mocked(proposeAndApply).mock.calls.filter((call) => call[0].includes("<<<EDIT:"));
     // Both edits reach proposeAndApply (triedFixes is removed). The real patcher
     // handles dedup via isNormalizedDuplicate; the mock always returns applied:true.
@@ -179,7 +190,7 @@ describe("agentic loop state", () => {
       "```bash\nls\n```",
       "done",
     );
-    await runDoctor("/tmp/project", false, false);
+    await runDoctor(process.cwd(), false, false);
     expect(vi.mocked(runCommand).mock.calls.map((call) => call[0])).toEqual(["ls", "ls"]);
   });
 

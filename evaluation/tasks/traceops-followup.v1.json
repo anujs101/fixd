@@ -1,0 +1,116 @@
+{
+  "id": "traceops-followup",
+  "version": 1,
+  "source": {
+    "kind": "git",
+    "locationEnv": "FIXD_EVAL_TRACEOPS",
+    "cleanRevision": "2cdfddf3741f8eba6d2492fc42ef0af5ca8af935",
+    "brokenRevision": "28be7d85e18712490ece03e91906f203872df99b",
+    "projectDir": "apps/demo-service",
+    "dependencyDirs": [
+      "."
+    ],
+    "substitutions": [],
+    "support": [
+      {
+        "revision": "2cdfddf3741f8eba6d2492fc42ef0af5ca8af935",
+        "file": "apps/demo-service/scripts/run-scenario.test.ts",
+        "destination": "scripts/semantic-regression.test.ts",
+        "sha256": "62d55e373f8f7f869a64709419d7a946a8ae524a344d6453624c100f113c1385"
+      }
+    ],
+    "dependencyVersions": [
+      {
+        "directory": ".",
+        "package": "vitest",
+        "version": "5.1.1"
+      },
+      {
+        "directory": ".",
+        "package": "typescript",
+        "version": "7.0.2"
+      }
+    ]
+  },
+  "fault": "An unseeded earlier follow-up was treated as satisfying the latest resolution.",
+  "groundTruth": "Require a follow-up started in the current incident episode.",
+  "diagnostics": [
+    {
+      "id": "traceops-followup-regression",
+      "executable": "npm",
+      "args": [
+        "--offline",
+        "test",
+        "--workspace=@traceops/demo-service",
+        "--",
+        "scripts/semantic-regression.test.ts",
+        "--reporter=verbose"
+      ],
+      "timeoutMs": 15000
+    }
+  ],
+  "checks": [
+    {
+      "id": "traceops-followup-regression",
+      "executable": "npm",
+      "args": [
+        "--offline",
+        "test",
+        "--workspace=@traceops/demo-service",
+        "--",
+        "scripts/semantic-regression.test.ts",
+        "--reporter=verbose"
+      ],
+      "timeoutMs": 15000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "expected true to be false",
+      "success": "14 passed"
+    },
+    {
+      "id": "original-tests",
+      "executable": "npm",
+      "args": [
+        "--offline",
+        "test",
+        "--workspace=@traceops/demo-service",
+        "--",
+        "scripts/run-scenario.test.ts"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "invariant",
+      "broken": "pass"
+    }
+  ],
+  "evidence": [
+    "only follow-up started before the latest resolve",
+    "expected true to be false"
+  ],
+  "allowed": [
+    "scripts/run-scenario.ts",
+    "scripts/run-scenario.test.ts"
+  ],
+  "protected": [
+    "scripts/semantic-regression.test.ts",
+    "package.json",
+    "tsconfig.json"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": true
+  },
+  "model": {
+    "fixtureResponse": "from-clean",
+    "route": "doctor-config",
+    "maxOutput": 4096
+  },
+  "budgets": {
+    "requests": 6,
+    "inputBytes": 150000,
+    "outputTokens": 24576,
+    "toolCalls": 20,
+    "repairs": 3,
+    "timeoutMs": 30000
+  }
+}

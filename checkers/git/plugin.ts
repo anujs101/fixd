@@ -1,3 +1,4 @@
+import { execaCommandEnvironment } from "../../cli/lib/execution-policy.js";
 // ─── Git Checker ─────────────────────────────────────────────────────────────
 import type { CheckerPlugin, CheckerResult } from "../../cli/lib/checker-types.js";
 import { execa } from "execa";
@@ -22,13 +23,14 @@ const gitChecker: CheckerPlugin = {
       return {
         checker: "git", category: "vcs", passed: true,
         errors: [], warnings: [], skipped: true,
-        skipReason: "Not a git repository", durationMs: Date.now() - start,
+        status: "not-applicable", skipReason: "Not a git repository", durationMs: Date.now() - start,
       };
     }
 
     try {
       // Check for uncommitted changes
       const { stdout: status } = await execa("git", ["status", "--porcelain"], {
+        ...execaCommandEnvironment(),
         cwd: projectPath, reject: false, timeout: 10_000,
       });
       if (status.trim()) {
@@ -41,6 +43,7 @@ const gitChecker: CheckerPlugin = {
 
       // Check for detached HEAD
       const { stdout: branch } = await execa("git", ["branch", "--show-current"], {
+        ...execaCommandEnvironment(),
         cwd: projectPath, reject: false, timeout: 5_000,
       });
       if (!branch.trim()) {

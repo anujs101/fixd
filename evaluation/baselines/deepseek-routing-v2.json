@@ -1,0 +1,1499 @@
+{
+  "plan": {
+    "protocolVersion": 1,
+    "estimatedInputBytes": 68192,
+    "matrix": {
+      "version": 1,
+      "suite": "challenge-v2",
+      "repetitions": 2,
+      "budgets": {
+        "requests": 80,
+        "inputBytes": 69000,
+        "outputTokens": 7680,
+        "elapsedMs": 300000
+      },
+      "variants": [
+        {
+          "id": "single-full",
+          "routing": "single",
+          "context": [
+            "graph",
+            "docs",
+            "memory"
+          ]
+        },
+        {
+          "id": "routed-full",
+          "routing": "task",
+          "context": [
+            "graph",
+            "docs",
+            "memory"
+          ]
+        }
+      ],
+      "singleRoute": {
+        "endpoint": "deepseek",
+        "model": "deepseek-v4-pro"
+      },
+      "taskRoutes": {
+        "classify": {
+          "endpoint": "deepseek",
+          "model": "deepseek-flash"
+        },
+        "diagnose": {
+          "endpoint": "deepseek",
+          "model": "deepseek-v4-pro"
+        }
+      }
+    },
+    "routes": {
+      "single": {
+        "endpoint": "deepseek",
+        "compatibility": "openai",
+        "model": "deepseek-v4-pro",
+        "destinationFingerprint": "146dfd3a1cc41399419742ea11b6564accec6249bd2d758fff680b61caf3881e"
+      },
+      "classify": {
+        "endpoint": "deepseek",
+        "compatibility": "openai",
+        "model": "deepseek-flash",
+        "destinationFingerprint": "146dfd3a1cc41399419742ea11b6564accec6249bd2d758fff680b61caf3881e"
+      },
+      "diagnose": {
+        "endpoint": "deepseek",
+        "compatibility": "openai",
+        "model": "deepseek-v4-pro",
+        "destinationFingerprint": "146dfd3a1cc41399419742ea11b6564accec6249bd2d758fff680b61caf3881e"
+      }
+    },
+    "fixtureVersion": 2,
+    "fixtureHash": "0ba9f3b41db5b4c3fbe8a11be4f3edfb037e191b244b56f3cd23989fa2762c77",
+    "fixtureIds": [
+      "queue-drain",
+      "header-format",
+      "regional-labels",
+      "cache-expiry",
+      "ordered-export",
+      "async-cleanup",
+      "column-fallback",
+      "legacy-mode",
+      "tenant-pagination",
+      "retry-bounded"
+    ],
+    "trials": 40,
+    "ceiling": {
+      "requests": 80,
+      "outputTokens": 7680
+    }
+  },
+  "approval": "ba052ea8b4b77bb836435d9601dad89b678b58b7d5909acd81a0a2de35aabf9a",
+  "runtime": "v24.6.0",
+  "requests": 80,
+  "reservedBytes": 68142,
+  "outputReserved": 7680,
+  "aggregates": [
+    {
+      "variant": "single-full",
+      "planned": 20,
+      "scored": 20,
+      "verified": 20,
+      "diagnosisCorrect": 16,
+      "verifiedPerPlanned": 1,
+      "verifiedPerScored": 1,
+      "regressions": 0,
+      "partialRepairs": 0,
+      "diagnosisAccuracy": 0.8,
+      "meanScoredDurationMs": 2333.9,
+      "measuredInput": {
+        "observations": 40,
+        "total": 6520
+      },
+      "measuredOutput": {
+        "observations": 40,
+        "total": 214
+      },
+      "cachedInput": {
+        "observations": 40,
+        "total": 2432
+      },
+      "requestErrors": 0,
+      "budgetExhausted": 0
+    },
+    {
+      "variant": "routed-full",
+      "planned": 20,
+      "scored": 20,
+      "verified": 20,
+      "diagnosisCorrect": 20,
+      "verifiedPerPlanned": 1,
+      "verifiedPerScored": 1,
+      "regressions": 0,
+      "partialRepairs": 0,
+      "diagnosisAccuracy": 1,
+      "meanScoredDurationMs": 1638.9,
+      "measuredInput": {
+        "observations": 40,
+        "total": 6530
+      },
+      "measuredOutput": {
+        "observations": 40,
+        "total": 222
+      },
+      "cachedInput": {
+        "observations": 40,
+        "total": 2304
+      },
+      "requestErrors": 0,
+      "budgetExhausted": 0
+    }
+  ],
+  "rows": [
+    {
+      "task": "queue-drain",
+      "focus": "graph",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "completion"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 140,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 185,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2487
+    },
+    {
+      "task": "queue-drain",
+      "focus": "graph",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "completion"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 140,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 185,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1652
+    },
+    {
+      "task": "header-format",
+      "focus": "docs",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": false,
+      "outcome": "verified",
+      "resolved": [
+        "schema"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 141,
+          "outputTokens": 2,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 183,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2566
+    },
+    {
+      "task": "header-format",
+      "focus": "docs",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "schema"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 141,
+          "outputTokens": 4,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 185,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 1424
+    },
+    {
+      "task": "regional-labels",
+      "focus": "memory",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "northVisible"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 136,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 182,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2611
+    },
+    {
+      "task": "regional-labels",
+      "focus": "memory",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "northVisible"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 136,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 182,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1669
+    },
+    {
+      "task": "cache-expiry",
+      "focus": "docs",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "expiresAtTwoMinutes"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 138,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 179,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2358
+    },
+    {
+      "task": "cache-expiry",
+      "focus": "docs",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "expiresAtTwoMinutes"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 138,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 179,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1650
+    },
+    {
+      "task": "ordered-export",
+      "focus": "control",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "uniqueRows"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 122,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 167,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2730
+    },
+    {
+      "task": "ordered-export",
+      "focus": "control",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "uniqueRows"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 122,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 167,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 2349
+    },
+    {
+      "task": "async-cleanup",
+      "focus": "graph",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "cleanupDurable"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 152,
+          "outputTokens": 8,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 200,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2021
+    },
+    {
+      "task": "async-cleanup",
+      "focus": "graph",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "cleanupDurable"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 152,
+          "outputTokens": 8,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 200,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1500
+    },
+    {
+      "task": "column-fallback",
+      "focus": "memory",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": false,
+      "outcome": "verified",
+      "resolved": [
+        "aliasResolves"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 147,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 190,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2216
+    },
+    {
+      "task": "column-fallback",
+      "focus": "memory",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "aliasResolves"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 147,
+          "outputTokens": 8,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 193,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 1524
+    },
+    {
+      "task": "legacy-mode",
+      "focus": "docs",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "unicodePreserved"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 145,
+          "outputTokens": 3,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 197,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2695
+    },
+    {
+      "task": "legacy-mode",
+      "focus": "docs",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "unicodePreserved"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 145,
+          "outputTokens": 3,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 197,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1965
+    },
+    {
+      "task": "tenant-pagination",
+      "focus": "control",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "secondPage"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 134,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 182,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2108
+    },
+    {
+      "task": "tenant-pagination",
+      "focus": "control",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "secondPage"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 134,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 182,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1327
+    },
+    {
+      "task": "retry-bounded",
+      "focus": "graph",
+      "variant": "single-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "transientRecovers"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 145,
+          "outputTokens": 10,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 195,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        }
+      ],
+      "durationMs": 2268
+    },
+    {
+      "task": "retry-bounded",
+      "focus": "graph",
+      "variant": "routed-full",
+      "repeat": 0,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "transientRecovers"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 145,
+          "outputTokens": 10,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 195,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1940
+    },
+    {
+      "task": "queue-drain",
+      "focus": "graph",
+      "variant": "routed-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "completion"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 140,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 185,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1379
+    },
+    {
+      "task": "queue-drain",
+      "focus": "graph",
+      "variant": "single-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "completion"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 140,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        },
+        {
+          "inputTokens": 185,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 2325
+    },
+    {
+      "task": "header-format",
+      "focus": "docs",
+      "variant": "routed-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "schema"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 141,
+          "outputTokens": 4,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 185,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1413
+    },
+    {
+      "task": "header-format",
+      "focus": "docs",
+      "variant": "single-full",
+      "repeat": 1,
+      "diagnosis": false,
+      "outcome": "verified",
+      "resolved": [
+        "schema"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 141,
+          "outputTokens": 2,
+          "cachedTokens": 128
+        },
+        {
+          "inputTokens": 183,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1846
+    },
+    {
+      "task": "regional-labels",
+      "focus": "memory",
+      "variant": "routed-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "northVisible"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 136,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 182,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1668
+    },
+    {
+      "task": "regional-labels",
+      "focus": "memory",
+      "variant": "single-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "northVisible"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 136,
+          "outputTokens": 6,
+          "cachedTokens": 128
+        },
+        {
+          "inputTokens": 182,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 2038
+    },
+    {
+      "task": "cache-expiry",
+      "focus": "docs",
+      "variant": "routed-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "expiresAtTwoMinutes"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 138,
+          "outputTokens": 5,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 179,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1591
+    },
+    {
+      "task": "cache-expiry",
+      "focus": "docs",
+      "variant": "single-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "expiresAtTwoMinutes"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 138,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        },
+        {
+          "inputTokens": 179,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 2256
+    },
+    {
+      "task": "ordered-export",
+      "focus": "control",
+      "variant": "routed-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "uniqueRows"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 122,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 167,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1719
+    },
+    {
+      "task": "ordered-export",
+      "focus": "control",
+      "variant": "single-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "uniqueRows"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 122,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 167,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 2373
+    },
+    {
+      "task": "async-cleanup",
+      "focus": "graph",
+      "variant": "routed-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "cleanupDurable"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 152,
+          "outputTokens": 8,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 200,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1343
+    },
+    {
+      "task": "async-cleanup",
+      "focus": "graph",
+      "variant": "single-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "cleanupDurable"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 152,
+          "outputTokens": 8,
+          "cachedTokens": 128
+        },
+        {
+          "inputTokens": 200,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 2285
+    },
+    {
+      "task": "column-fallback",
+      "focus": "memory",
+      "variant": "routed-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "aliasResolves"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 147,
+          "outputTokens": 8,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 193,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1939
+    },
+    {
+      "task": "column-fallback",
+      "focus": "memory",
+      "variant": "single-full",
+      "repeat": 1,
+      "diagnosis": false,
+      "outcome": "verified",
+      "resolved": [
+        "aliasResolves"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 147,
+          "outputTokens": 6,
+          "cachedTokens": 128
+        },
+        {
+          "inputTokens": 190,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 2170
+    },
+    {
+      "task": "legacy-mode",
+      "focus": "docs",
+      "variant": "routed-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "unicodePreserved"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 145,
+          "outputTokens": 3,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 197,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1715
+    },
+    {
+      "task": "legacy-mode",
+      "focus": "docs",
+      "variant": "single-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "unicodePreserved"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 145,
+          "outputTokens": 3,
+          "cachedTokens": 128
+        },
+        {
+          "inputTokens": 197,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 2797
+    },
+    {
+      "task": "tenant-pagination",
+      "focus": "control",
+      "variant": "routed-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "secondPage"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 134,
+          "outputTokens": 6,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 182,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1605
+    },
+    {
+      "task": "tenant-pagination",
+      "focus": "control",
+      "variant": "single-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "secondPage"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 134,
+          "outputTokens": 6,
+          "cachedTokens": 128
+        },
+        {
+          "inputTokens": 182,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 2313
+    },
+    {
+      "task": "retry-bounded",
+      "focus": "graph",
+      "variant": "routed-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "transientRecovers"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 145,
+          "outputTokens": 10,
+          "cachedTokens": 0
+        },
+        {
+          "inputTokens": 195,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 1406
+    },
+    {
+      "task": "retry-bounded",
+      "focus": "graph",
+      "variant": "single-full",
+      "repeat": 1,
+      "diagnosis": true,
+      "outcome": "verified",
+      "resolved": [
+        "transientRecovers"
+      ],
+      "regressed": [],
+      "usage": [
+        {
+          "inputTokens": 145,
+          "outputTokens": 10,
+          "cachedTokens": 128
+        },
+        {
+          "inputTokens": 195,
+          "outputTokens": 5,
+          "cachedTokens": 128
+        }
+      ],
+      "durationMs": 2215
+    }
+  ],
+  "settings": {
+    "thinking": "disabled",
+    "retries": 0
+  },
+  "http": [
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    }
+  ],
+  "reviewedPlan": {
+    "protocolVersion": 1,
+    "estimatedInputBytes": 68192,
+    "matrix": {
+      "version": 1,
+      "suite": "challenge-v2",
+      "repetitions": 2,
+      "budgets": {
+        "requests": 80,
+        "inputBytes": 69000,
+        "outputTokens": 7680,
+        "elapsedMs": 300000
+      },
+      "variants": [
+        {
+          "id": "single-full",
+          "routing": "single",
+          "context": [
+            "graph",
+            "docs",
+            "memory"
+          ]
+        },
+        {
+          "id": "routed-full",
+          "routing": "task",
+          "context": [
+            "graph",
+            "docs",
+            "memory"
+          ]
+        }
+      ],
+      "singleRoute": {
+        "endpoint": "deepseek",
+        "model": "deepseek-v4-pro"
+      },
+      "taskRoutes": {
+        "classify": {
+          "endpoint": "deepseek",
+          "model": "deepseek-flash"
+        },
+        "diagnose": {
+          "endpoint": "deepseek",
+          "model": "deepseek-v4-pro"
+        }
+      }
+    },
+    "routes": {
+      "single": {
+        "endpoint": "deepseek",
+        "compatibility": "openai",
+        "model": "deepseek-v4-pro",
+        "destinationFingerprint": "146dfd3a1cc41399419742ea11b6564accec6249bd2d758fff680b61caf3881e"
+      },
+      "classify": {
+        "endpoint": "deepseek",
+        "compatibility": "openai",
+        "model": "deepseek-flash",
+        "destinationFingerprint": "146dfd3a1cc41399419742ea11b6564accec6249bd2d758fff680b61caf3881e"
+      },
+      "diagnose": {
+        "endpoint": "deepseek",
+        "compatibility": "openai",
+        "model": "deepseek-v4-pro",
+        "destinationFingerprint": "146dfd3a1cc41399419742ea11b6564accec6249bd2d758fff680b61caf3881e"
+      }
+    },
+    "fixtureVersion": 2,
+    "fixtureHash": "0ba9f3b41db5b4c3fbe8a11be4f3edfb037e191b244b56f3cd23989fa2762c77",
+    "fixtureIds": [
+      "queue-drain",
+      "header-format",
+      "regional-labels",
+      "cache-expiry",
+      "ordered-export",
+      "async-cleanup",
+      "column-fallback",
+      "legacy-mode",
+      "tenant-pagination",
+      "retry-bounded"
+    ],
+    "trials": 40,
+    "ceiling": {
+      "requests": 80,
+      "outputTokens": 7680
+    },
+    "baseUrl": "https://api.deepseek.com",
+    "settings": {
+      "thinking": "disabled",
+      "retries": 0
+    },
+    "runnerHash": "22cff7e8c53b064f9f7e27b15bc7080d1daabde38889bb2ae5667c3c2b8037df",
+    "approval": "ba052ea8b4b77bb836435d9601dad89b678b58b7d5909acd81a0a2de35aabf9a"
+  },
+  "pairedSummary": {
+    "pairs": 20,
+    "routedFaster": 20,
+    "medianLatencySavedMs": 708.0
+  }
+}

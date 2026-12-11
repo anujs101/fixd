@@ -1,5 +1,6 @@
 // ─── Dependencies Checker ────────────────────────────────────────────────────
 import type { CheckerPlugin, CheckerResult, ParsedError } from "../../cli/lib/checker-types.js";
+import { declaredDependencies, dependencyTargets, hasInstalledScriptTool, toolsInScript, type PackageManifest } from "../../cli/lib/package-tools.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -22,11 +23,11 @@ const depsChecker: CheckerPlugin = {
       return {
         checker: "dependencies", category: "deps", passed: true,
         errors: [], warnings: [], skipped: true,
-        skipReason: "No package.json found", durationMs: Date.now() - start,
+        status: "not-applicable", skipReason: "No package.json found", durationMs: Date.now() - start,
       };
     }
 
-    let pkg: any;
+    let pkg: PackageManifest | null;
     try { pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")); }
     catch {
       errors.push({ file: "package.json", severity: "error", code: "INVALID_JSON", message: "package.json is not valid JSON", raw: "INVALID_JSON" });
@@ -44,18 +45,15 @@ const depsChecker: CheckerPlugin = {
     }
 
     // Check scripts reference available tools
-    const scripts = pkg.scripts ?? {};
-    for (const [name, script] of Object.entries(scripts) as [string, string][]) {
-      if (script.includes("prisma") && !pkg.dependencies?.prisma && !pkg.devDependencies?.prisma) {
+    const dependencies = declaredDependencies(pkg);
+    const targets = dependencyTargets(dependencies);
+    for (const [name, script] of Object.entries(pkg?.scripts ?? {})) {
+      if (typeof script !== "string") continue;
+      for (const tool of toolsInScript(script)) {
+        if (dependencies.has(tool) || targets.has(tool) || hasInstalledScriptTool(projectPath, tool)) continue;
         errors.push({
           file: "package.json", severity: "error", code: "MISSING_DEP",
-          message: `Script "${name}" uses prisma but it's not in dependencies`, raw: `MISSING_DEP: prisma`,
-        });
-      }
-      if (script.includes("vite") && !pkg.dependencies?.vite && !pkg.devDependencies?.vite) {
-        errors.push({
-          file: "package.json", severity: "error", code: "MISSING_DEP",
-          message: `Script "${name}" uses vite but it's not in dependencies`, raw: `MISSING_DEP: vite`,
+          message: `Script "${name}" uses ${tool} but it's not in dependencies`, raw: `MISSING_DEP: ${tool}`,
         });
       }
     }

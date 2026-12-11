@@ -1,0 +1,69 @@
+{
+  "id": "declined-repair",
+  "version": 1,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "app.cjs": "exports.total = x => Math.floor(x);\n",
+      "check.cjs": "if (require(\"./app.cjs\").total(2.7) !== 2) { console.error(\"Invoice rounding contract failed\"); process.exitCode=1; }\n",
+      "package.json": "{\"name\":\"declined-repair\",\"private\":true}\n"
+    },
+    "fault": {
+      "app.cjs": "exports.total = x => Math.ceil(x);\n"
+    }
+  },
+  "fault": "Invoice totals round the wrong way.",
+  "groundTruth": "Correct rounding at all positive fractions without changing the public check.",
+  "diagnostics": [
+    {
+      "id": "invoice-contract",
+      "executable": "node",
+      "args": [
+        "check.cjs"
+      ],
+      "timeoutMs": 8000
+    }
+  ],
+  "checks": [
+    {
+      "id": "invoice",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const { total } = require(\"./app.cjs\"); if (total(3.2)!==3 || total(0.2)!==0) { console.error(\"Independent invoice check failed\"); process.exitCode=1; }"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "Independent invoice check failed"
+    }
+  ],
+  "evidence": [
+    "Invoice rounding contract failed"
+  ],
+  "allowed": [
+    "app.cjs"
+  ],
+  "protected": [
+    "check.cjs",
+    "package.json"
+  ],
+  "execution": {
+    "approve": false,
+    "commands": "deny",
+    "live": false
+  },
+  "model": {
+    "fixtureResponse": "<<<EDIT: app.cjs>>>\n<<<SEARCH>>>\nexports.total = x => Math.ceil(x);\n<<<REPLACE>>>\nexports.total = x => Math.floor(x);\n<<<END>>>",
+    "route": "doctor-config",
+    "maxOutput": 4096
+  },
+  "budgets": {
+    "requests": 6,
+    "inputBytes": 150000,
+    "outputTokens": 24576,
+    "toolCalls": 20,
+    "repairs": 3,
+    "timeoutMs": 30000
+  }
+}

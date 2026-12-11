@@ -33,38 +33,29 @@ describe("agent session", () => {
     expect(secondMessages.filter((m) => m.role !== "system").map((m) => m.role)).toEqual(["user", "assistant", "user"]);
   });
 
-  test("history is trimmed when total chars exceed limit", async () => {
-    chatMock.mockResolvedValue("short");
-    await sendMessage("x".repeat(250_000));
+  test("oversized current user message is explicitly rejected without contacting the model", async () => {
+    await expect(sendMessage("x".repeat(250_000))).rejects.toThrow(/current request exceeds/i);
+    expect(chatMock).not.toHaveBeenCalled();
     await sendMessage("recent");
+    expect(chatMock.mock.calls[0][0].at(-1)).toEqual({ role: "user", content: "recent" });
+  });
+
+  test("context trimming preserves the latest request and system policy", async () => {
+    await sendMessage("x".repeat(75_000));
+    await sendMessage("y".repeat(75_000));
     const messages = chatMock.mock.calls[1][0];
-    expect(messages.map((m) => m.role)).toEqual(["system", "assistant", "user"]);
-    expect(messages.at(-1)).toEqual({ role: "user", content: "recent" });
-    expect(messages.map((m) => m.content)).not.toContain("x".repeat(250_000));
-  });
-
-  test("trimming preserves most recent turns", async () => {
-    await sendMessage("first");
-    await sendMessage("x".repeat(250_000));
-    await sendMessage("last");
-    const messages = chatMock.mock.calls[2][0];
-    expect(messages.map((m) => m.role)).toEqual(["system", "assistant", "user"]);
-    expect(messages.at(-1)).toEqual({ role: "user", content: "last" });
-    expect(messages.map((m) => m.content)).not.toContain("first");
-  });
-
-  test("system prompt is always present", async () => {
-    await sendMessage("x".repeat(250_000));
-    const messages = chatMock.mock.calls[0][0];
-    expect(messages[0].role).toBe("system");
     expect(messages[0].content).toContain("PATCH FORMAT");
+    expect(messages.at(-1)?.content).toBe("y".repeat(75_000));
+    expect(messages.map(message => message.content)).not.toContain("x".repeat(75_000));
   });
 
-  test("FIXD.md is prepended to system prompt", async () => {
+  test("FIXD.md is lower-authority project evidence", async () => {
     writeFileSync(join(tmpDir, "FIXD.md"), "Project-specific context", "utf-8");
-    setActiveProject(tmpDir);
     await sendMessage("hello");
-    expect(chatMock.mock.calls[0][0][0].content).toContain("Project-specific context");
+    const messages = chatMock.mock.calls[0][0];
+    expect(messages[0].content).not.toContain("Project-specific context");
+    expect(messages.at(-1)?.content).toContain("Project-specific context");
+    expect(messages.at(-1)?.content).toContain("CURRENT REQUEST\nhello");
   });
 
   test("FIXD.md absent uses base character prompt", async () => {
@@ -86,8 +77,8 @@ describe("agent session", () => {
     }), "utf-8");
     setActiveProject(tmpDir);
     await sendMessage("hello");
-    expect(chatMock.mock.calls[0][0][0].content).toContain("--- PROJECT MEMORY ---");
-    expect(chatMock.mock.calls[0][0][0].content).toContain("Stack: bun");
+    expect(chatMock.mock.calls[0][0].at(-1)?.content).toContain("--- PROJECT MEMORY ---");
+    expect(chatMock.mock.calls[0][0].at(-1)?.content).toContain("Stack: bun");
   });
 
   test("primeContext adds assistant turn without LLM call", async () => {

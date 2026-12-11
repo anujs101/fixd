@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanupDir, makeTmpDir } from "../helpers.js";
@@ -27,6 +27,9 @@ vi.mock("node:child_process", () => ({
 
 import { runDiagnostics } from "../../cli/lib/diagnostics.js";
 
+const eslintArgs = ". --ext .js,.jsx,.ts,.tsx --format json --max-warnings 0";
+const eslint = `node_modules/.bin/eslint ${eslintArgs}`;
+
 function setCommand(command: string, stdout: string, stderr = "", code = 0, delay = 0): void {
   state.handlers.set(command, { stdout, stderr, code, delay });
 }
@@ -42,16 +45,19 @@ describe("diagnostics engine", () => {
 
   afterEach(() => cleanupDir(tmpDir));
 
-  test("tsconfig.json includes TypeScript checker", async () => {
-    writeFileSync(join(tmpDir, "tsconfig.json"), "{}", "utf-8");
-    setCommand("node_modules/.bin/tsc --noEmit", "", "", 0);
-    expect(await runDiagnostics(tmpDir)).toMatchObject([{ stack: "TypeScript", checker: "node_modules/.bin/tsc --noEmit", passed: true, errors: [] }]);
+  test("TypeScript configs are owned by the plugin checker", async () => {
+    writeFileSync(join(tmpDir, "tsconfig.json"), "{}");
+    writeFileSync(join(tmpDir, "tsconfig.base.json"), "{}");
+    expect(await runDiagnostics(tmpDir)).toMatchObject([{ status: "not-applicable" }]);
+    expect(state.calls).toEqual([]);
   });
 
   test(".eslintrc.json includes ESLint checker", async () => {
     writeFileSync(join(tmpDir, ".eslintrc.json"), "{}", "utf-8");
-    setCommand("node_modules/.bin/eslint . --ext .js,.jsx,.ts,.tsx --format compact --max-warnings 0", "", "", 0);
-    expect(await runDiagnostics(tmpDir)).toMatchObject([{ stack: "JavaScript (ESLint)", checker: "node_modules/.bin/eslint . --ext .js,.jsx,.ts,.tsx --format compact --max-warnings 0", passed: true, errors: [] }]);
+    setCommand(eslint, "[]");
+    expect(await runDiagnostics(tmpDir)).toMatchObject([
+      { stack: "JavaScript (ESLint)", checker: eslint, passed: true, errors: [] },
+    ]);
   });
 
   test("Cargo.toml includes Rust checker", async () => {
@@ -70,36 +76,55 @@ describe("diagnostics engine", () => {
     const result = await runDiagnostics(tmpDir);
     expect(result).toEqual([{
       checker: "none",
+      status: "not-applicable",
       stack: "Unknown",
       passed: true,
       errors: [],
       warnings: [],
       skipped: true,
-      skipReason: "No recognised stack indicators found (no tsconfig.json, Cargo.toml, go.mod, etc.)",
+      skipReason: "No recognised stack indicators found (no linter config, Cargo.toml, go.mod, etc.)",
       durationMs: expect.any(Number),
     }]);
   });
 
-  test("multiple indicators run both checkers", async () => {
-    writeFileSync(join(tmpDir, "tsconfig.json"), "{}", "utf-8");
-    writeFileSync(join(tmpDir, "Cargo.toml"), "[package]\n", "utf-8");
-    setCommand("node_modules/.bin/tsc --noEmit", "", "", 0);
-    setCommand("cargo check 2>&1", "", "", 0);
-    expect((await runDiagnostics(tmpDir)).map((r) => r.stack).sort()).toEqual(["Rust", "TypeScript"]);
+  test("parses ESLint JSON errors, warnings, and parser failures", async () => {
+    writeFileSync(join(tmpDir, "eslint.config.js"), "export default [];");
+    setCommand(eslint, JSON.stringify([
+      {
+        filePath: join(tmpDir, "src", "foo.ts"),
+        messages: [
+          { severity: 2, ruleId: "no-undef", line: 5, column: 3, message: "'x' is not defined." },
+          { severity: 1, ruleId: "no-console", line: 6, column: 1, message: "Unexpected console statement." },
+        ],
+      },
+      {
+        filePath: join(tmpDir, "src", "bad.ts"),
+        messages: [{ severity: 2, fatal: true, ruleId: null, line: 1, column: 5, message: "Parsing error: Unexpected token" }],
+      },
+    ]), "", 1);
+    expect(await runDiagnostics(tmpDir)).toMatchObject([{
+      passed: false, status: "failed",
+      errors: [
+        { file: join("src", "foo.ts"), line: 5, col: 3, severity: "error", code: "no-undef", message: "'x' is not defined." },
+        { file: join("src", "bad.ts"), line: 1, col: 5, severity: "error", code: undefined, message: "Parsing error: Unexpected token" },
+      ],
+      warnings: [{ file: join("src", "foo.ts"), line: 6, col: 1, severity: "warning", code: "no-console" }],
+    }]);
   });
 
-  test("parses TypeScript output", async () => {
-    writeFileSync(join(tmpDir, "tsconfig.json"), "{}", "utf-8");
-    setCommand("node_modules/.bin/tsc --noEmit", "src/index.ts(10,5): error TS2322: Type 'string' is not assignable to type 'number'.", "", 1);
-    const error = (await runDiagnostics(tmpDir))[0].errors[0];
-    expect(error).toMatchObject({ file: "src/index.ts", line: 10, col: 5, code: "TS2322", severity: "error" });
+  test("uses the JSON formatter on the no-install fallback", async () => {
+    writeFileSync(join(tmpDir, ".eslintrc.json"), "{}");
+    const fallback = `npx --no eslint ${eslintArgs}`;
+    setCommand(eslint, "", "command not found", 127);
+    setCommand(fallback, "[]");
+    expect(await runDiagnostics(tmpDir)).toMatchObject([{ passed: true, status: "passed" }]);
+    expect(state.calls).toEqual([eslint, fallback]);
   });
 
-  test("parses ESLint compact output", async () => {
-    writeFileSync(join(tmpDir, ".eslintrc.json"), "{}", "utf-8");
-    setCommand("node_modules/.bin/eslint . --ext .js,.jsx,.ts,.tsx --format compact --max-warnings 0", "src/foo.ts: line 5, col 3, Error - 'x' is not defined (no-undef)", "", 1);
-    const error = (await runDiagnostics(tmpDir))[0].errors[0];
-    expect(error).toMatchObject({ file: "src/foo.ts", line: 5, col: 3, severity: "error", code: "no-undef" });
+  test("keeps ESLint execution failures distinct from lint findings", async () => {
+    writeFileSync(join(tmpDir, "eslint.config.js"), "export default [];");
+    setCommand(eslint, "", "ESLint could not load the config", 2);
+    expect(await runDiagnostics(tmpDir)).toMatchObject([{ passed: false, status: "error", errors: [], warnings: [] }]);
   });
 
   test("parses Rust cargo check output", async () => {
@@ -109,47 +134,16 @@ describe("diagnostics engine", () => {
     expect(error).toMatchObject({ file: "src/main.rs", line: 10, col: 5, code: "E0308" });
   });
 
-  test("zero errors output returns empty errors", async () => {
-    writeFileSync(join(tmpDir, "tsconfig.json"), "{}", "utf-8");
-    setCommand("node_modules/.bin/tsc --noEmit", "", "", 0);
-    expect((await runDiagnostics(tmpDir))[0].errors).toEqual([]);
-  });
-
-  test("all checkers run concurrently", async () => {
-    writeFileSync(join(tmpDir, "tsconfig.json"), "{}", "utf-8");
-    writeFileSync(join(tmpDir, "Cargo.toml"), "[package]\n", "utf-8");
-    setCommand("node_modules/.bin/tsc --noEmit", "", "", 0, 50);
+  test("independent legacy checkers run concurrently and report their own outcomes", async () => {
+    writeFileSync(join(tmpDir, "go.mod"), "module x\n");
+    writeFileSync(join(tmpDir, "Cargo.toml"), "[package]\n");
+    setCommand("go vet ./...", "", "tool failed", 2, 50);
     setCommand("cargo check 2>&1", "", "", 0, 50);
-    const start = Date.now();
-    await runDiagnostics(tmpDir);
-    expect(Date.now() - start).toBeLessThan(95);
-  });
-
-  test("one checker throwing does not stop others", async () => {
-    writeFileSync(join(tmpDir, "tsconfig.json"), "{}", "utf-8");
-    writeFileSync(join(tmpDir, ".eslintrc.json"), "{}", "utf-8");
-    setCommand("node_modules/.bin/tsc --noEmit", "src/index.ts(1,1): error TS1005: ';' expected.", "", 1);
-    setCommand("node_modules/.bin/eslint . --ext .js,.jsx,.ts,.tsx --format compact --max-warnings 0", "", "", 0);
-    const results = await runDiagnostics(tmpDir);
-    expect(results).toHaveLength(2);
-    expect(results.map((r) => ({ stack: r.stack, passed: r.passed, errors: r.errors }))).toEqual([
-      { stack: "TypeScript", passed: false, errors: [{ file: "src/index.ts", line: 1, col: 1, code: "TS1005", severity: "error", message: "';' expected.", raw: "src/index.ts(1,1): error TS1005: ';' expected." }] },
-      { stack: "JavaScript (ESLint)", passed: true, errors: [] },
+    const pending = runDiagnostics(tmpDir);
+    expect(state.calls).toEqual(["cargo check 2>&1", "go vet ./..."]);
+    expect(await pending).toMatchObject([
+      { stack: "Rust", passed: true, errors: [] },
+      { stack: "Go", passed: false, status: "error", errors: [] },
     ]);
-  });
-
-  test("prefers node_modules/.bin/tsc", async () => {
-    writeFileSync(join(tmpDir, "tsconfig.json"), "{}", "utf-8");
-    setCommand("node_modules/.bin/tsc --noEmit", "", "", 0);
-    await runDiagnostics(tmpDir);
-    expect(state.calls[0]).toBe("node_modules/.bin/tsc --noEmit");
-  });
-
-  test("falls back to npx tsc when local command not found", async () => {
-    writeFileSync(join(tmpDir, "tsconfig.json"), "{}", "utf-8");
-    setCommand("node_modules/.bin/tsc --noEmit", "", "not found", 127);
-    setCommand("npx --no tsc --noEmit", "", "", 0);
-    await runDiagnostics(tmpDir);
-    expect(state.calls).toEqual(["node_modules/.bin/tsc --noEmit", "npx --no tsc --noEmit"]);
   });
 });

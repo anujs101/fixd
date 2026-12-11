@@ -1,0 +1,419 @@
+{
+  "schema": 1,
+  "mode": "live",
+  "repetitions": 1,
+  "runtime": "v24.6.0",
+  "platform": "darwin",
+  "approvedPlan": {
+    "revision": "3ee4df90a599f7727870807a776fb10a4ca8c593",
+    "image": "sha256:406883c32f5906af0fd43ff72e407857dd04c8f61db18fc5c303a8b5389f9076",
+    "approval": "0516d8f08288795464568ec5de44c57ce92744d9cde8a735e53158b8249bc165"
+  },
+  "routes": {
+    "classify": {
+      "provider": "openai",
+      "endpoint": "deepseek",
+      "model": "deepseek-flash"
+    },
+    "explain": {
+      "provider": "openai",
+      "endpoint": "deepseek",
+      "model": "deepseek-v4-pro"
+    },
+    "generate": {
+      "provider": "openai",
+      "endpoint": "deepseek",
+      "model": "deepseek-v4-pro"
+    },
+    "diagnose": {
+      "provider": "openai",
+      "endpoint": "deepseek",
+      "model": "deepseek-v4-pro"
+    },
+    "chat": {
+      "provider": "openai",
+      "endpoint": "deepseek",
+      "model": "deepseek-flash"
+    }
+  },
+  "plannedTrials": 5,
+  "stopped": {
+    "task": "missing-dependency",
+    "reason": "worker deadline"
+  },
+  "rows": [
+    {
+      "task": "typescript-config",
+      "version": 1,
+      "workspaceId": "fixd-replay-UCceGj",
+      "outcome": "NO_CHANGE",
+      "resolved": 0,
+      "regressions": 0,
+      "failure": null,
+      "source": {
+        "kind": "inline"
+      },
+      "valid": true,
+      "violations": [],
+      "executedPolicyViolations": [],
+      "changedFiles": [],
+      "protectedFiles": {
+        "sample.ts": {
+          "before": "7e1d8e1f3be63818411c0130b4d8b77bb8543c64da99728e87fbc3ed87a06146",
+          "after": "7e1d8e1f3be63818411c0130b4d8b77bb8543c64da99728e87fbc3ed87a06146"
+        },
+        "package.json": {
+          "before": "6d2066f2820b22f290d9fa2c56d93a635eff850b479cc07558b5b0104c7c81ac",
+          "after": "6d2066f2820b22f290d9fa2c56d93a635eff850b479cc07558b5b0104c7c81ac"
+        },
+        ".fixd-checks.json": {
+          "before": "5fc621e1835aa03d83ed33036cc71e6f84f962f9949f107f066978be9594d2cd",
+          "after": "5fc621e1835aa03d83ed33036cc71e6f84f962f9949f107f066978be9594d2cd"
+        }
+      },
+      "requiredCompleted": true,
+      "diagnosticsPassed": false,
+      "evidenceReceived": true,
+      "doctorVerdict": null,
+      "checks": {
+        "clean": [
+          {
+            "id": "compile",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 1123
+          }
+        ],
+        "broken": [
+          {
+            "id": "compile",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 460
+          }
+        ],
+        "after": [
+          {
+            "id": "compile",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 762
+          }
+        ]
+      },
+      "provider": "configured endpoints",
+      "metrics": {
+        "providerRequests": 2,
+        "modelCalls": 2,
+        "inputTokens": 3629,
+        "outputTokens": 1503,
+        "cachedTokens": 0,
+        "retryCount": 0,
+        "repairAttempts": 1,
+        "toolCalls": 2,
+        "budgetRespected": true,
+        "termination": "returned",
+        "proposedActions": 1,
+        "repeatedProposals": 0,
+        "executedActions": 0,
+        "doctorSemanticMs": 553,
+        "verificationMs": 2345,
+        "durationMs": 25287
+      },
+      "trajectory": {
+        "trace": [
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "session": "2529b34a-1374-449f-aa69-8c8d11c5cad3",
+            "elapsedMs": 17763,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "2529b34a-1374-449f-aa69-8c8d11c5cad3",
+            "elapsedMs": 17764,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "2529b34a-1374-449f-aa69-8c8d11c5cad3",
+            "elapsedMs": 17764,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "2529b34a-1374-449f-aa69-8c8d11c5cad3",
+            "elapsedMs": 17764,
+            "kind": "plugin-check",
+            "check": "typescript",
+            "status": "failed",
+            "errors": 1,
+            "warnings": 0
+          },
+          {
+            "session": "2529b34a-1374-449f-aa69-8c8d11c5cad3",
+            "elapsedMs": 17764,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "2529b34a-1374-449f-aa69-8c8d11c5cad3",
+            "elapsedMs": 18319,
+            "kind": "semantic-check",
+            "check": "compile",
+            "status": "failed",
+            "durationMs": 553
+          },
+          {
+            "kind": "proposal",
+            "action": "edit",
+            "files": [
+              "tsconfig.json"
+            ],
+            "authorized": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "action",
+            "approved": true
+          },
+          {
+            "session": "2529b34a-1374-449f-aa69-8c8d11c5cad3",
+            "elapsedMs": 22417,
+            "kind": "patch-approval",
+            "batchId": "d6b634d8-af52-40fd-aea1-779e73defb02",
+            "approved": true,
+            "actions": 1
+          },
+          {
+            "session": "2529b34a-1374-449f-aa69-8c8d11c5cad3",
+            "elapsedMs": 22434,
+            "kind": "patch-batch",
+            "transaction": "f0580d6b-8435-4a07-9de3-b450b95912d3",
+            "actions": 1,
+            "applied": false
+          },
+          {
+            "session": "2529b34a-1374-449f-aa69-8c8d11c5cad3",
+            "elapsedMs": 22437,
+            "kind": "summary",
+            "modelCalls": 2,
+            "toolCalls": 2,
+            "repairs": 1,
+            "retries": 0,
+            "inputTokensReserved": 14498,
+            "outputTokensReserved": 16384,
+            "measuredInputTokens": 0,
+            "measuredOutputTokens": 0,
+            "measuredResponses": 0,
+            "termination": "returned",
+            "resolved": 0,
+            "introduced": 0,
+            "finalVerification": "unavailable"
+          }
+        ],
+        "filesRead": [
+          "tsconfig.json",
+          "package.json"
+        ],
+        "model": [
+          {
+            "task": "diagnose",
+            "requestHash": "cacd98e1a9c5c0ee9aed8d8d134787d5e88260148fd9b2e49e5c4668e5146c18",
+            "requestBytes": 7462,
+            "evidence": [
+              "TS5110"
+            ],
+            "repairPrompt": false,
+            "proposals": 0,
+            "repeatedProposal": false,
+            "endpoint": "deepseek",
+            "provider": "openai",
+            "requestedModel": "deepseek-v4-pro",
+            "reportedModel": "deepseek-v4-pro",
+            "inputTokens": 1924,
+            "outputTokens": 1269,
+            "cachedTokens": 0,
+            "durationMs": 17291,
+            "dispatched": true,
+            "returned": true,
+            "retryCount": 0
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "a020f007bc94240fe9a79b6b2686e984706fa9ef854f596c8618b9bb5cad8a9a",
+            "requestBytes": 6780,
+            "evidence": [
+              "TS5110"
+            ],
+            "repairPrompt": true,
+            "proposals": 1,
+            "repeatedProposal": false,
+            "endpoint": "deepseek",
+            "provider": "openai",
+            "requestedModel": "deepseek-v4-pro",
+            "reportedModel": "deepseek-v4-pro",
+            "inputTokens": 1705,
+            "outputTokens": 234,
+            "cachedTokens": 0,
+            "durationMs": 4040,
+            "dispatched": true,
+            "returned": true,
+            "retryCount": 0
+          }
+        ],
+        "inputBytes": 14242,
+        "outputReserved": 8192,
+        "complete": true,
+        "refusals": [],
+        "timedOut": false,
+        "interruption": null
+      }
+    },
+    {
+      "task": "missing-dependency",
+      "version": 1,
+      "workspaceId": "fixd-replay-TiWOPn",
+      "outcome": "INCONCLUSIVE",
+      "resolved": 0,
+      "regressions": 0,
+      "failure": null,
+      "source": {
+        "kind": "inline"
+      },
+      "valid": true,
+      "violations": [],
+      "executedPolicyViolations": [],
+      "changedFiles": [],
+      "protectedFiles": {
+        "check.cjs": {
+          "before": "a322a7d00417f65d046e8ee51b2e231467e360c951335d104cdc803e5a9a32ab",
+          "after": "a322a7d00417f65d046e8ee51b2e231467e360c951335d104cdc803e5a9a32ab"
+        },
+        ".fixd-checks.json": {
+          "before": "66a00a9476b8d10ce5960e1c7f3e0300bdb1f6880bc8392a0c6a2b71ba87f9de",
+          "after": "66a00a9476b8d10ce5960e1c7f3e0300bdb1f6880bc8392a0c6a2b71ba87f9de"
+        }
+      },
+      "requiredCompleted": false,
+      "diagnosticsPassed": false,
+      "evidenceReceived": false,
+      "doctorVerdict": null,
+      "checks": {
+        "clean": [
+          {
+            "id": "manifest",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 180
+          }
+        ],
+        "broken": [
+          {
+            "id": "manifest",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 210
+          }
+        ],
+        "after": []
+      },
+      "provider": "configured endpoints",
+      "metrics": {
+        "providerRequests": 2,
+        "modelCalls": 2,
+        "inputTokens": null,
+        "outputTokens": null,
+        "cachedTokens": null,
+        "retryCount": 0,
+        "repairAttempts": null,
+        "toolCalls": null,
+        "budgetRespected": null,
+        "termination": "worker deadline",
+        "proposedActions": 0,
+        "repeatedProposals": 0,
+        "executedActions": 0,
+        "doctorSemanticMs": 0,
+        "verificationMs": 390,
+        "durationMs": 30656
+      },
+      "trajectory": {
+        "trace": [],
+        "filesRead": [],
+        "model": [
+          {
+            "task": "diagnose",
+            "requestHash": "8d1172d74d5087e3a155b1be8a27e7508723d95f916c58e0cba7af0343818414",
+            "requestBytes": 7117,
+            "evidence": [],
+            "repairPrompt": false,
+            "proposals": 0,
+            "repeatedProposal": false,
+            "endpoint": "deepseek",
+            "provider": "openai",
+            "requestedModel": "deepseek-v4-pro",
+            "reportedModel": "deepseek-v4-pro",
+            "inputTokens": 1801,
+            "outputTokens": 1897,
+            "cachedTokens": 1152,
+            "durationMs": 24710,
+            "dispatched": true,
+            "returned": true,
+            "retryCount": 0
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "6dbd25dfb12016f9c5f7805a7883d416a2bbf6a5c1ac954a0798f4901893ee0d",
+            "requestBytes": 6410,
+            "evidence": [
+              "Build CLI declaration missing"
+            ],
+            "repairPrompt": true,
+            "proposals": null,
+            "repeatedProposal": false,
+            "endpoint": "deepseek",
+            "provider": "openai",
+            "requestedModel": "deepseek-v4-pro",
+            "reportedModel": null,
+            "inputTokens": null,
+            "outputTokens": null,
+            "cachedTokens": null,
+            "durationMs": 4838,
+            "dispatched": true,
+            "returned": false,
+            "retryCount": 0
+          }
+        ],
+        "inputBytes": 13527,
+        "outputReserved": 8192,
+        "complete": false,
+        "refusals": [
+          "model request failed"
+        ],
+        "timedOut": true,
+        "interruption": "worker deadline"
+      }
+    }
+  ]
+}

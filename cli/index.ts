@@ -43,10 +43,13 @@ function printHelp() {
         `    ${chalk.cyan("fixd doctor --fast")}   ${chalk.dim("single-agent mode (faster, no parallel sub-agents)")}`
     );
     console.log(
-        `    ${chalk.cyan("fixd doctor --plan")}   ${chalk.dim("show diagnosis and fix plan before applying any changes")}`
+        `    ${chalk.cyan("fixd doctor --semantic-checks")}   ${chalk.dim("review and enable configured verification commands")}`
     );
     console.log(
-        `    ${chalk.cyan("fixd plan")}            ${chalk.dim("diagnose project, preview fix plan, confirm before applying anything")}`
+        `    ${chalk.cyan("fixd doctor --plan")}   ${chalk.dim("inspect project files without executing tools or writing files")}`
+    );
+    console.log(
+        `    ${chalk.cyan("fixd plan")}            ${chalk.dim("inspect project files without executing tools or writing files")}`
     );
     console.log(
         `    ${chalk.cyan("fixd init")}            ${chalk.dim("scaffold a new project from scratch")}`
@@ -202,9 +205,9 @@ async function launchUndo() {
     await runUndo();
 }
 
-async function runDoctor(fast = false, plan = false) {
+async function runDoctor(fast = false, plan = false, semanticChecks = false) {
     const { runDoctor: _runDoctor } = await import("./doctor.js");
-    await _runDoctor(undefined, fast, plan);
+    await _runDoctor(undefined, fast, plan, { semanticChecks });
 }
 
 async function runInit(useDefaults = false) {
@@ -266,9 +269,11 @@ async function main() {
 
     switch (command) {
         case "doctor": {
-            checkForUpdate().catch(() => {});
-            if (!(await preflight())) break;
-            await runDoctor(flags.includes("--fast"), flags.includes("--plan"));
+            if (flags.includes("--plan")) {
+                await runDoctor(false, true);
+                break;
+            }
+            await runDoctor(flags.includes("--fast"), false, flags.includes("--semantic-checks"));
             break;
         }
         case "init": {
@@ -294,9 +299,7 @@ async function main() {
             break;
         }
         case "plan": {
-            if (!(await preflight())) break;
-            // plan = doctor --plan --fast (show diagnosis without auto-applying)
-            await runDoctor(true, true);
+            await runDoctor(false, true);
             break;
         }
         case "undo": {
@@ -315,7 +318,16 @@ async function main() {
     }
 }
 
-main().catch((err) => {
+async function launch() {
+    const [command] = process.argv.slice(2);
+    if (command === "init" || command === "deploy" || command === "status") {
+        const { withSessionBudget } = await import("./lib/session-budget.js");
+        return withSessionBudget(main);
+    }
+    return main();
+}
+
+launch().catch((err) => {
     error(err.message ?? "unexpected error");
     process.exit(1);
 });

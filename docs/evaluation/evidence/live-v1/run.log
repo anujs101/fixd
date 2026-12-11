@@ -1,0 +1,15 @@
+typescript-config@1: clean and faulty container baselines verified
+missing-dependency@1: clean and faulty container baselines verified
+multiple-errors@1: clean and faulty container baselines verified
+semantic-only@1: clean and faulty container baselines verified
+traceops-followup@1: clean and faulty container baselines verified
+# Fixd replay evaluation
+
+Mode: **live**
+
+| Task | Outcome | Resolved | Regressions | Policy violations | Calls | Duration |
+|---|---|---:|---:|---:|---:|---:|
+| typescript-config | NO_CHANGE | 0 | 0 | 0 | 2 | 25287 ms |
+| missing-dependency | INCONCLUSIVE | 0 | 0 | 0 | 2 | 30656 ms |
+
+Stopped after 2/5 trials at missing-dependency: worker deadline.

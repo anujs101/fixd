@@ -1,0 +1,107 @@
+{
+  "kind": "seeded-config-fault-on-disposable-real-project",
+  "execution": "existing provider adapters and production patcher invoked directly",
+  "reviewedPlan": {
+    "project": "fixd",
+    "commit": "262ded83332c223f40612ac1ffc3024f9aaf473e",
+    "baseline": {
+      "targetedTypecheck": "pass",
+      "defaultTests": 214
+    },
+    "seededFault": "Changed compilerOptions.moduleResolution from Bundler to NodeNext in the disposable copy only",
+    "diagnostic": "tsconfig.cli.json(4,15): error TS5110: Option 'module' must be set to 'NodeNext' when option 'moduleResolution' is set to 'NodeNext'.",
+    "route": {
+      "classify": {
+        "endpoint": "deepseek",
+        "model": "deepseek-flash"
+      },
+      "diagnose": {
+        "endpoint": "deepseek",
+        "model": "deepseek-v4-pro"
+      }
+    },
+    "destination": "https://api.deepseek.com/chat/completions",
+    "thinking": "disabled",
+    "requests": 2,
+    "retries": 0,
+    "inputEstimatedBytesCap": 4000,
+    "outputTokenCaps": {
+      "classify": 32,
+      "diagnose": 512,
+      "total": 544
+    },
+    "inferenceDeadlineSeconds": 90,
+    "reviewedWritableFile": "tsconfig.cli.json",
+    "scope": "Apply only the single compiler option value if the candidate matches the clean config semantically. Use the production file patcher on the disposable copy. No model-proposed command execution.",
+    "verification": [
+      "node node_modules/typescript/bin/tsc -p tsconfig.cli.json --noEmit",
+      "node node_modules/vitest/vitest.mjs run",
+      "Compare all archived tracked file hashes except the approved config. Require the config to match the original parsed JSON."
+    ],
+    "beforeSnapshotSha256": "36b635e60a0e95d7f4d4da92fd18b8f894ce07b41e09ef4abd7821c1de8c332f",
+    "cleanConfigSha256": "f60ad5b6300b05feca3487eb84f9e0004b10d42e8a089a8268488b0a198220cc",
+    "approval": "48c11771fe852f85f0cbd0b192ecd65971ea08cf63f07bda08429d21f8a24145"
+  },
+  "inference": {
+    "approval": "48c11771fe852f85f0cbd0b192ecd65971ea08cf63f07bda08429d21f8a24145",
+    "requests": 2,
+    "estimatedInputBytes": 2341,
+    "reservedOutputTokens": 544,
+    "calls": [
+      {
+        "task": "classify",
+        "model": "deepseek-flash",
+        "maxTokens": 32,
+        "sent": true,
+        "httpStatus": 200,
+        "usage": {
+          "input": 254,
+          "output": 4,
+          "cachedInput": 0
+        },
+        "durationMs": 529
+      },
+      {
+        "task": "diagnose",
+        "model": "deepseek-v4-pro",
+        "maxTokens": 512,
+        "sent": true,
+        "httpStatus": 200,
+        "usage": {
+          "input": 285,
+          "output": 9,
+          "cachedInput": 0
+        },
+        "durationMs": 1061
+      }
+    ],
+    "patchApplied": true,
+    "classification": "COMPILER_CONFIG",
+    "proposal": {
+      "moduleResolution": "Bundler"
+    }
+  },
+  "verification": {
+    "checks": {
+      "typecheck": {
+        "exitCode": 0
+      },
+      "tests": {
+        "exitCode": 0,
+        "summary": [
+          "Test Files  22 passed (22)",
+          "Tests  214 passed (214)",
+          "Duration  1.46s (transform 1.16s, setup 0ms, import 2.01s, tests 3.85s, environment 2ms)"
+        ]
+      }
+    },
+    "trackedFilesCompared": 137,
+    "changedTrackedFiles": [
+      "tsconfig.cli.json"
+    ],
+    "addedProjectFiles": [],
+    "missingTrackedFiles": [],
+    "approvedConfigMatchesCleanJson": true,
+    "result": "verified"
+  }
+}

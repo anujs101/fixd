@@ -1,3 +1,4 @@
+import type { CheckStatus } from "./verification.js";
 // ─── Checker Plugin Types ────────────────────────────────────────────────────
 // Shared types for the plugin checker system (ADR-0003).
 // Every checker plugin implements CheckerPlugin. Doctor loads plugins,
@@ -31,6 +32,7 @@ export interface ParsedError {
 export interface CheckerResult {
   checker: string;          // checker id, e.g. "typescript"
   category: CheckerCategory;
+  status?: CheckStatus;
   passed: boolean;
   errors: ParsedError[];
   warnings: ParsedError[];

@@ -1,3 +1,4 @@
+import { projectFile } from "./lib/project-path.js";
 import fs from "node:fs";
 import path from "node:path";
 import { execa } from "execa";
@@ -60,7 +61,7 @@ async function generateDockerCompose(
     port: string
 ): Promise<string> {
     const projectName = path.basename(projectRoot).toLowerCase().replace(/[^a-z0-9-]/g, "-");
-    const envExamplePath = path.join(projectRoot, ".env.example");
+    const envExamplePath = projectFile(projectRoot, ".env.example");
     const envVars = fs.existsSync(envExamplePath)
         ? fs
             .readFileSync(envExamplePath, "utf-8")
@@ -106,8 +107,8 @@ export async function runDeploy(projectRoot: string, options: DeployOptions = {}
     }
 
     const projectName = path.basename(projectRoot).toLowerCase().replace(/[^a-z0-9-]/g, "-");
-    const dockerfilePath = path.join(projectRoot, "Dockerfile");
-    const composePath = path.join(projectRoot, "docker-compose.yml");
+    const dockerfilePath = projectFile(projectRoot, "Dockerfile");
+    const composePath = projectFile(projectRoot, "docker-compose.yml");
 
     let dockerfile: string;
     if (fs.existsSync(dockerfilePath)) {
@@ -130,7 +131,7 @@ export async function runDeploy(projectRoot: string, options: DeployOptions = {}
             warn("Dockerfile not written. Exiting.");
             return;
         }
-        fs.writeFileSync(dockerfilePath, dockerfile, "utf-8");
+        fs.writeFileSync(projectFile(projectRoot, "Dockerfile"), dockerfile, { flag: "wx" });
         success(`Dockerfile written to ${dockerfilePath}`);
     }
 
@@ -142,7 +143,7 @@ export async function runDeploy(projectRoot: string, options: DeployOptions = {}
         const compose = await generateDockerCompose(projectRoot, imageName, port);
         const writeCompose = await confirm("Generate docker-compose.yml?");
         if (writeCompose) {
-            fs.writeFileSync(composePath, compose, "utf-8");
+            fs.writeFileSync(projectFile(projectRoot, "docker-compose.yml"), compose, { flag: "wx" });
             success(`docker-compose.yml written to ${composePath}`);
         }
     }
