@@ -1,3 +1,6 @@
+import { sessionInteraction } from "./session-interaction.js";
+import { randomUUID } from "node:crypto";
+import { consumeBudget, event, remainingMs } from "./session-budget.js";
 /**
  * executor.ts — Human-in-the-loop command execution
  *
@@ -6,12 +9,12 @@
  * and returns structured output for the agent's next turn.
  */
 
-import { exec } from "node:child_process";
+import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import fs from "node:fs";
-import path from "node:path";
+import { agentWantsToRun, confirm } from "./display.js";
+import { commandEnvironment, parseCommand } from "./execution-policy.js";
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 // ─── Known ElizaOS action tokens (not shell commands) ────────────────────────
 
@@ -23,39 +26,6 @@ const ELIZA_ACTIONS = new Set([
     "FIND_TYPE_SCRIPT_ISSUES", "REPORT_ISSUES", "GENERATE_ISSUE_REPORT",
     "FIX_PRISMA_POOLED_WITHOUT", "FIX_PRISMA_POOLED_WITHOUT_DIRECT_URL",
 ]);
-
-// ─── PATH resolution for local node_modules tools ────────────────────────────
-//
-// Many tools (tsc, eslint, jest, prisma, etc.) are installed locally but not
-// in the global PATH. We prefer ./node_modules/.bin/, then npx.
-
-const LOCAL_BIN_ALIASES: Record<string, string[]> = {
-    "tsc":     ["./node_modules/.bin/tsc",    "npx tsc"],
-    "eslint":  ["./node_modules/.bin/eslint",  "npx eslint"],
-    "jest":    ["./node_modules/.bin/jest",    "npx jest"],
-    "prisma":  ["./node_modules/.bin/prisma",  "npx prisma"],
-    "next":    ["./node_modules/.bin/next",    "npx next"],
-    "vite":    ["./node_modules/.bin/vite",    "npx vite"],
-    "ts-node": ["./node_modules/.bin/ts-node", "npx ts-node"],
-};
-
-export function resolveCommand(rawCommand: string, cwd: string): string {
-    const parts = rawCommand.trim().split(/\s+/);
-    const bin = parts[0];
-    const args = parts.slice(1).join(" ");
-
-    const aliases = LOCAL_BIN_ALIASES[bin];
-    if (!aliases) return rawCommand;
-
-    // Prefer local node_modules/.bin if it exists
-    const localBin = path.join(cwd, "node_modules", ".bin", bin);
-    if (fs.existsSync(localBin)) {
-        return args ? `${localBin} ${args}` : localBin;
-    }
-
-    // Fall back to npx
-    return `npx ${rawCommand}`;
-}
 
 // ─── Command extraction ───────────────────────────────────────────────────────
 //
@@ -186,23 +156,47 @@ export interface CommandResult {
     stderr: string;
     exitCode: number;
     durationMs: number;
+    executed?: boolean;
 }
 
 export async function runCommand(command: string, cwd: string): Promise<CommandResult> {
-    const resolved = resolveCommand(command, cwd);
-    // 4.3: configurable timeout — default 120s (was 60s), override with FIXD_COMMAND_TIMEOUT
-    const timeout = parseInt(process.env.FIXD_COMMAND_TIMEOUT ?? "120000", 10);
     const start = Date.now();
+    let resolved = "";
+    const actionId = randomUUID();
+    let executed = false;
     try {
-        const { stdout, stderr } = await execAsync(resolved, {
+        consumeBudget({ toolCalls: 1 });
+        const action = parseCommand(command, cwd);
+        resolved = JSON.stringify([action.executable, ...action.args]);
+        const interaction = sessionInteraction();
+        if (interaction && !interaction.allowCommand(action.executable, action.args)) {
+            return { command, resolvedCommand: resolved, stdout: "", stderr: "Action is outside the session policy",
+                exitCode: 1, durationMs: Date.now() - start };
+        }
+        agentWantsToRun(resolved, "Approved commands may run project code and change files", cwd);
+        const approved = await confirm("run this executable with these arguments?");
+        event("command-approval", { actionId, approved });
+        if (!approved) {
+            return { command, resolvedCommand: resolved, stdout: "", stderr: "User declined execution",
+                exitCode: 1, durationMs: Date.now() - start };
+        }
+        const configured = Number(process.env.FIXD_COMMAND_TIMEOUT ?? "120000");
+        const timeout = Number.isSafeInteger(configured) && configured > 0 ? configured : 120_000;
+        const deadline = Math.min(timeout, remainingMs());
+        executed = true;
+        const { stdout, stderr } = await execFileAsync(action.executable, [...action.args], {
             cwd,
-            timeout,
+            env: commandEnvironment(),
+            timeout: deadline,
             maxBuffer: 5 * 1024 * 1024,
         });
-        return { command, resolvedCommand: resolved, stdout: stdout.trim(), stderr: stderr.trim(), exitCode: 0, durationMs: Date.now() - start };
+        event("command-result", { actionId, exitCode: 0, durationMs: Date.now() - start });
+        return { command, resolvedCommand: resolved, stdout: stdout.trim(), stderr: stderr.trim(), exitCode: 0, executed, durationMs: Date.now() - start };
     } catch (err: any) {
+        event("command-result", { actionId, exitCode: typeof err.code === "number" ? err.code : 1, durationMs: Date.now() - start });
         return {
             command,
+            executed,
             resolvedCommand: resolved,
             stdout: (err.stdout ?? "").trim(),
             stderr: (err.stderr ?? err.message ?? "").trim(),
@@ -219,7 +213,7 @@ export function formatResultForAgent(result: CommandResult): string {
     const stderr = result.stderr.trim();
 
     const lines = [
-        `Command \`${result.command}\` ran (as \`${result.resolvedCommand}\`), exit code ${result.exitCode}, took ${result.durationMs}ms.`,
+        `Command request \`${result.command}\`: exit code ${result.exitCode}, took ${result.durationMs}ms.`,
         "",
     ];
 

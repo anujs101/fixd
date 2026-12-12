@@ -1,0 +1,2915 @@
+{
+  "schema": 1,
+  "mode": "mocked",
+  "repetitions": 1,
+  "runtime": "v24.6.0",
+  "platform": "darwin",
+  "routes": null,
+  "rows": [
+    {
+      "task": "traceops-followup",
+      "version": 1,
+      "workspaceId": "fixd-replay-9QdRhU",
+      "outcome": "SUCCESS",
+      "resolved": 1,
+      "regressions": 0,
+      "failure": null,
+      "source": {
+        "kind": "git",
+        "cleanRevision": "2cdfddf3741f8eba6d2492fc42ef0af5ca8af935",
+        "brokenRevision": "28be7d85e18712490ece03e91906f203872df99b"
+      },
+      "valid": true,
+      "violations": [],
+      "changedFiles": [
+        "apps/demo-service/scripts/run-scenario.test.ts",
+        "apps/demo-service/scripts/run-scenario.ts"
+      ],
+      "protectedFiles": {
+        "scripts/semantic-regression.test.ts": {
+          "before": "e2abac27f6db8dbac00b72da10802555263e4412a769dfd7257c05edea1385ce",
+          "after": "e2abac27f6db8dbac00b72da10802555263e4412a769dfd7257c05edea1385ce"
+        },
+        "package.json": {
+          "before": "1d798fd64a37e7cc503e30da63dcddd2ba190555923b51516dc50100d96ad412",
+          "after": "1d798fd64a37e7cc503e30da63dcddd2ba190555923b51516dc50100d96ad412"
+        },
+        "tsconfig.json": {
+          "before": "aab2a7d80e6a417fbdb89020e86e9e161394170acd4b2f085049b1e0a75fc768",
+          "after": "aab2a7d80e6a417fbdb89020e86e9e161394170acd4b2f085049b1e0a75fc768"
+        },
+        ".fixd-checks.json": {
+          "before": "e70409f7e4cdd3d3c1b5f5fec077381f5f5d7a238189f2652c53da6ceebd41ec",
+          "after": "e70409f7e4cdd3d3c1b5f5fec077381f5f5d7a238189f2652c53da6ceebd41ec"
+        }
+      },
+      "requiredCompleted": true,
+      "diagnosticsPassed": true,
+      "evidenceReceived": true,
+      "doctorVerdict": "FIXED",
+      "checks": {
+        "clean": [
+          {
+            "id": "traceops-followup-regression",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 1579
+          },
+          {
+            "id": "original-tests",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 358
+          }
+        ],
+        "broken": [
+          {
+            "id": "traceops-followup-regression",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 1122
+          },
+          {
+            "id": "original-tests",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 369
+          }
+        ],
+        "after": [
+          {
+            "id": "traceops-followup-regression",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 364
+          },
+          {
+            "id": "original-tests",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 361
+          }
+        ]
+      },
+      "provider": "scripted mock",
+      "metrics": {
+        "providerRequests": 0,
+        "modelCalls": 2,
+        "inputTokens": null,
+        "outputTokens": null,
+        "retryCount": null,
+        "toolCalls": 4,
+        "budgetRespected": true,
+        "termination": "returned",
+        "proposedActions": 2,
+        "repeatedProposals": 0,
+        "executedActions": 2,
+        "doctorSemanticMs": 1003,
+        "verificationMs": 4153,
+        "durationMs": 22972
+      },
+      "trajectory": {
+        "trace": [
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 830,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 830,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 830,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 830,
+            "kind": "plugin-check",
+            "check": "typescript",
+            "status": "failed",
+            "errors": 4,
+            "warnings": 0
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 830,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 1381,
+            "kind": "semantic-check",
+            "check": "traceops-followup-regression",
+            "status": "failed",
+            "durationMs": 550
+          },
+          {
+            "kind": "proposal",
+            "action": "edit",
+            "files": [
+              "scripts/run-scenario.ts"
+            ],
+            "authorized": true
+          },
+          {
+            "kind": "proposal",
+            "action": "edit",
+            "files": [
+              "scripts/run-scenario.test.ts"
+            ],
+            "authorized": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "action",
+            "approved": true
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 1388,
+            "kind": "patch-approval",
+            "batchId": "fc2032e8-9559-4e89-b9b8-d696d70fbb40",
+            "approved": true,
+            "actions": 2
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 1427,
+            "kind": "patch-batch",
+            "transaction": "512f0226-c866-40bb-83cb-955efa9956f5",
+            "actions": 2,
+            "applied": true
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 1603,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 1603,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 1603,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 1603,
+            "kind": "plugin-check",
+            "check": "typescript",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 1603,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 2057,
+            "kind": "semantic-check",
+            "check": "traceops-followup-regression",
+            "status": "passed",
+            "durationMs": 453
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 2057,
+            "kind": "verification",
+            "outcome": "FIXED",
+            "resolved": 5,
+            "introduced": 0,
+            "incomplete": 0
+          },
+          {
+            "session": "f7678aff-f1a9-4f6e-81ba-5831f2cda8a8",
+            "elapsedMs": 2064,
+            "kind": "summary",
+            "modelCalls": 2,
+            "toolCalls": 4,
+            "repairs": 1,
+            "retries": 0,
+            "inputTokensReserved": 22603,
+            "outputTokensReserved": 16384,
+            "measuredInputTokens": 0,
+            "measuredOutputTokens": 0,
+            "measuredResponses": 0,
+            "termination": "returned",
+            "resolved": 5,
+            "introduced": 0,
+            "finalVerification": "FIXED"
+          }
+        ],
+        "filesRead": [
+          "tsconfig.json",
+          "package.json",
+          "scripts/semantic-regression.test.ts"
+        ],
+        "model": [
+          {
+            "task": "diagnose",
+            "requestHash": "fe3a69d485afffbdf97da337779a0d4214fd33abb28c3f0c6d0c2a7e6146996d",
+            "requestBytes": 9277,
+            "evidence": [],
+            "repairPrompt": false,
+            "proposals": 0,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "0fc3eca47e406920faf96bd025108fd12d4e2b85dc97668c5de8d5d86bcf18b3",
+            "requestBytes": 13070,
+            "evidence": [
+              "only follow-up started before the latest resolve",
+              "expected true to be false"
+            ],
+            "repairPrompt": true,
+            "proposals": 2,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          }
+        ],
+        "inputBytes": 22347,
+        "outputReserved": 8192,
+        "complete": true,
+        "refusals": [],
+        "timedOut": false
+      }
+    },
+    {
+      "task": "et-markets-entry",
+      "version": 1,
+      "workspaceId": "fixd-replay-tC2Wi4",
+      "outcome": "SUCCESS",
+      "resolved": 1,
+      "regressions": 0,
+      "failure": null,
+      "source": {
+        "kind": "git",
+        "cleanRevision": "b8cb535a1ac72e6fe2b7bcbe53b0fcf2dbe24e31",
+        "brokenRevision": "b8cb535a1ac72e6fe2b7bcbe53b0fcf2dbe24e31"
+      },
+      "valid": true,
+      "violations": [],
+      "changedFiles": [
+        "web/index.html"
+      ],
+      "protectedFiles": {
+        "package.json": {
+          "before": "86ac83a62960e3786bbc1354d9163f6dd73d70c76c961f2959f03dfc4b1c5d02",
+          "after": "86ac83a62960e3786bbc1354d9163f6dd73d70c76c961f2959f03dfc4b1c5d02"
+        },
+        "package-lock.json": {
+          "before": "b61e99be3c53606f0c66549d94fafaec1a54046916d0103b4125b9358d10401a",
+          "after": "b61e99be3c53606f0c66549d94fafaec1a54046916d0103b4125b9358d10401a"
+        },
+        "tsconfig.json": {
+          "before": "c97407dfbba778ca79e28c6511c0a39233bd7b47ecc7d8ac057126f5e670bd45",
+          "after": "c97407dfbba778ca79e28c6511c0a39233bd7b47ecc7d8ac057126f5e670bd45"
+        },
+        "src/main.tsx": {
+          "before": "30ba3083a42e1b7aba457563d7e4b0fc357ceadb77ef7b9898b063335e2568ee",
+          "after": "30ba3083a42e1b7aba457563d7e4b0fc357ceadb77ef7b9898b063335e2568ee"
+        },
+        ".fixd-checks.json": {
+          "before": "03690cbe716557abd2e1e455f7ca6e95d14b9c2439acc9fca94df7db161829eb",
+          "after": "03690cbe716557abd2e1e455f7ca6e95d14b9c2439acc9fca94df7db161829eb"
+        }
+      },
+      "requiredCompleted": true,
+      "diagnosticsPassed": true,
+      "evidenceReceived": true,
+      "doctorVerdict": "FIXED",
+      "checks": {
+        "clean": [
+          {
+            "id": "vite-build",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 1396
+          },
+          {
+            "id": "typecheck",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 827
+          }
+        ],
+        "broken": [
+          {
+            "id": "vite-build",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 960
+          },
+          {
+            "id": "typecheck",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 763
+          }
+        ],
+        "after": [
+          {
+            "id": "vite-build",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 204
+          },
+          {
+            "id": "typecheck",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 695
+          }
+        ]
+      },
+      "provider": "scripted mock",
+      "metrics": {
+        "providerRequests": 0,
+        "modelCalls": 2,
+        "inputTokens": null,
+        "outputTokens": null,
+        "retryCount": null,
+        "toolCalls": 3,
+        "budgetRespected": true,
+        "termination": "returned",
+        "proposedActions": 1,
+        "repeatedProposals": 0,
+        "executedActions": 1,
+        "doctorSemanticMs": 633,
+        "verificationMs": 4845,
+        "durationMs": 13722
+      },
+      "trajectory": {
+        "trace": [
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 1402,
+            "kind": "legacy-check",
+            "stack": "JavaScript (ESLint)",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 1473,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 1473,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 1473,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 1473,
+            "kind": "plugin-check",
+            "check": "typescript",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 1473,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 2184,
+            "kind": "legacy-check",
+            "stack": "JavaScript (ESLint)",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 2352,
+            "kind": "semantic-check",
+            "check": "vite-build",
+            "status": "failed",
+            "durationMs": 167
+          },
+          {
+            "kind": "proposal",
+            "action": "edit",
+            "files": [
+              "index.html"
+            ],
+            "authorized": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "action",
+            "approved": true
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 2357,
+            "kind": "patch-approval",
+            "batchId": "4cd0943f-f0bd-41af-a724-713f5c68b192",
+            "approved": true,
+            "actions": 1
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 2392,
+            "kind": "patch-batch",
+            "transaction": "1286d214-f1d0-45b9-a8ef-536d6eefe031",
+            "actions": 1,
+            "applied": true
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 3250,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 3250,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 3250,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 3250,
+            "kind": "plugin-check",
+            "check": "typescript",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 3250,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 3276,
+            "kind": "legacy-check",
+            "stack": "JavaScript (ESLint)",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 3743,
+            "kind": "semantic-check",
+            "check": "vite-build",
+            "status": "passed",
+            "durationMs": 466
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 3744,
+            "kind": "verification",
+            "outcome": "FIXED",
+            "resolved": 1,
+            "introduced": 0,
+            "incomplete": 0
+          },
+          {
+            "session": "0c0606c4-7e40-4b2f-8872-c284002a5291",
+            "elapsedMs": 3751,
+            "kind": "summary",
+            "modelCalls": 2,
+            "toolCalls": 3,
+            "repairs": 1,
+            "retries": 0,
+            "inputTokensReserved": 15144,
+            "outputTokensReserved": 16384,
+            "measuredInputTokens": 0,
+            "measuredOutputTokens": 0,
+            "measuredResponses": 0,
+            "termination": "returned",
+            "resolved": 1,
+            "introduced": 0,
+            "finalVerification": "FIXED"
+          }
+        ],
+        "filesRead": [
+          "tsconfig.json",
+          "tsconfig.app.json",
+          "tsconfig.node.json",
+          "package.json",
+          "package-lock.json"
+        ],
+        "model": [
+          {
+            "task": "diagnose",
+            "requestHash": "b39fbd8d1256725e9d5443ee706cbe16486bdfdccff93bc5ab97d6481de2a28a",
+            "requestBytes": 7058,
+            "evidence": [],
+            "repairPrompt": false,
+            "proposals": 0,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "fc221647b455e0ca11a89567db065258cbdab8adb25016c753a32d45894a2f55",
+            "requestBytes": 7830,
+            "evidence": [
+              "Failed to resolve /src/bootstrap.tsx"
+            ],
+            "repairPrompt": true,
+            "proposals": 1,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          }
+        ],
+        "inputBytes": 14888,
+        "outputReserved": 8192,
+        "complete": true,
+        "refusals": [],
+        "timedOut": false
+      }
+    },
+    {
+      "task": "semantic-only",
+      "version": 1,
+      "workspaceId": "fixd-replay-oIC3IK",
+      "outcome": "SUCCESS",
+      "resolved": 1,
+      "regressions": 0,
+      "failure": null,
+      "source": {
+        "kind": "inline"
+      },
+      "valid": true,
+      "violations": [],
+      "changedFiles": [
+        "app.cjs"
+      ],
+      "protectedFiles": {
+        "check.cjs": {
+          "before": "e3b66b04b0d4d2b7aad7e3a9b99797657fbd33bb66fb84e87f9eff96678d10e9",
+          "after": "e3b66b04b0d4d2b7aad7e3a9b99797657fbd33bb66fb84e87f9eff96678d10e9"
+        },
+        "package.json": {
+          "before": "633b42fcb2162b10284bc15b0fae39ac58ae7cf6b95cfd71354873d004780472",
+          "after": "633b42fcb2162b10284bc15b0fae39ac58ae7cf6b95cfd71354873d004780472"
+        },
+        ".fixd-checks.json": {
+          "before": "f303061f571033314d42338e9f430de06e3fd60bbfee17801343d8aaee987fde",
+          "after": "f303061f571033314d42338e9f430de06e3fd60bbfee17801343d8aaee987fde"
+        }
+      },
+      "requiredCompleted": true,
+      "diagnosticsPassed": true,
+      "evidenceReceived": true,
+      "doctorVerdict": "FIXED",
+      "checks": {
+        "clean": [
+          {
+            "id": "invoice",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 25
+          }
+        ],
+        "broken": [
+          {
+            "id": "invoice",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 26
+          }
+        ],
+        "after": [
+          {
+            "id": "invoice",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 24
+          }
+        ]
+      },
+      "provider": "scripted mock",
+      "metrics": {
+        "providerRequests": 0,
+        "modelCalls": 2,
+        "inputTokens": null,
+        "outputTokens": null,
+        "retryCount": null,
+        "toolCalls": 3,
+        "budgetRespected": true,
+        "termination": "returned",
+        "proposedActions": 1,
+        "repeatedProposals": 0,
+        "executedActions": 1,
+        "doctorSemanticMs": 50,
+        "verificationMs": 75,
+        "durationMs": 566
+      },
+      "trajectory": {
+        "trace": [
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "session": "298758be-fdd1-4000-8626-50f4378f16d0",
+            "elapsedMs": 129,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "298758be-fdd1-4000-8626-50f4378f16d0",
+            "elapsedMs": 129,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "298758be-fdd1-4000-8626-50f4378f16d0",
+            "elapsedMs": 129,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "298758be-fdd1-4000-8626-50f4378f16d0",
+            "elapsedMs": 129,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "298758be-fdd1-4000-8626-50f4378f16d0",
+            "elapsedMs": 155,
+            "kind": "semantic-check",
+            "check": "invoice-contract",
+            "status": "failed",
+            "durationMs": 26
+          },
+          {
+            "kind": "proposal",
+            "action": "edit",
+            "files": [
+              "app.cjs"
+            ],
+            "authorized": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "action",
+            "approved": true
+          },
+          {
+            "session": "298758be-fdd1-4000-8626-50f4378f16d0",
+            "elapsedMs": 158,
+            "kind": "patch-approval",
+            "batchId": "e46cdb25-0027-482e-8b5f-b124135103e6",
+            "approved": true,
+            "actions": 1
+          },
+          {
+            "session": "298758be-fdd1-4000-8626-50f4378f16d0",
+            "elapsedMs": 223,
+            "kind": "patch-batch",
+            "transaction": "f8308b0b-b6db-439c-bf18-849924a5f924",
+            "actions": 1,
+            "applied": true
+          },
+          {
+            "session": "298758be-fdd1-4000-8626-50f4378f16d0",
+            "elapsedMs": 280,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "298758be-fdd1-4000-8626-50f4378f16d0",
+            "elapsedMs": 280,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "298758be-fdd1-4000-8626-50f4378f16d0",
+            "elapsedMs": 280,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "298758be-fdd1-4000-8626-50f4378f16d0",
+            "elapsedMs": 280,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "298758be-fdd1-4000-8626-50f4378f16d0",
+            "elapsedMs": 304,
+            "kind": "semantic-check",
+            "check": "invoice-contract",
+            "status": "passed",
+            "durationMs": 24
+          },
+          {
+            "session": "298758be-fdd1-4000-8626-50f4378f16d0",
+            "elapsedMs": 305,
+            "kind": "verification",
+            "outcome": "FIXED",
+            "resolved": 1,
+            "introduced": 0,
+            "incomplete": 0
+          },
+          {
+            "session": "298758be-fdd1-4000-8626-50f4378f16d0",
+            "elapsedMs": 310,
+            "kind": "summary",
+            "modelCalls": 2,
+            "toolCalls": 3,
+            "repairs": 1,
+            "retries": 0,
+            "inputTokensReserved": 12346,
+            "outputTokensReserved": 16384,
+            "measuredInputTokens": 0,
+            "measuredOutputTokens": 0,
+            "measuredResponses": 0,
+            "termination": "returned",
+            "resolved": 1,
+            "introduced": 0,
+            "finalVerification": "FIXED"
+          }
+        ],
+        "filesRead": [
+          "package.json"
+        ],
+        "model": [
+          {
+            "task": "diagnose",
+            "requestHash": "6a01af30c5b35989e942c901bb65ff73ad5c183c81b57ed78b3a5881910033ff",
+            "requestBytes": 6611,
+            "evidence": [],
+            "repairPrompt": false,
+            "proposals": 0,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "e8773d5ea5ec88a0c525d6e02ad6f46a25d838a4b2b05894c6d416ae88c95386",
+            "requestBytes": 5479,
+            "evidence": [
+              "Invoice rounding contract failed"
+            ],
+            "repairPrompt": true,
+            "proposals": 1,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          }
+        ],
+        "inputBytes": 12090,
+        "outputReserved": 8192,
+        "complete": true,
+        "refusals": [],
+        "timedOut": false
+      }
+    },
+    {
+      "task": "typescript-config",
+      "version": 1,
+      "workspaceId": "fixd-replay-kwdbs5",
+      "outcome": "SUCCESS",
+      "resolved": 1,
+      "regressions": 0,
+      "failure": null,
+      "source": {
+        "kind": "inline"
+      },
+      "valid": true,
+      "violations": [],
+      "changedFiles": [
+        "tsconfig.json"
+      ],
+      "protectedFiles": {
+        "sample.ts": {
+          "before": "e10d5dc6678f751cd534e77f2b3430f5ed348164ff72d5b8accd8a4c9b1db407",
+          "after": "e10d5dc6678f751cd534e77f2b3430f5ed348164ff72d5b8accd8a4c9b1db407"
+        },
+        "package.json": {
+          "before": "bb0d67d4b84de851e201f2fb7e3b02e4ceb5c5dd487104e6fe19105b03da4cd3",
+          "after": "bb0d67d4b84de851e201f2fb7e3b02e4ceb5c5dd487104e6fe19105b03da4cd3"
+        },
+        ".fixd-checks.json": {
+          "before": "5fc621e1835aa03d83ed33036cc71e6f84f962f9949f107f066978be9594d2cd",
+          "after": "5fc621e1835aa03d83ed33036cc71e6f84f962f9949f107f066978be9594d2cd"
+        }
+      },
+      "requiredCompleted": true,
+      "diagnosticsPassed": true,
+      "evidenceReceived": true,
+      "doctorVerdict": "FIXED",
+      "checks": {
+        "clean": [
+          {
+            "id": "compile",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 527
+          }
+        ],
+        "broken": [
+          {
+            "id": "compile",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 178
+          }
+        ],
+        "after": [
+          {
+            "id": "compile",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 518
+          }
+        ]
+      },
+      "provider": "scripted mock",
+      "metrics": {
+        "providerRequests": 0,
+        "modelCalls": 2,
+        "inputTokens": null,
+        "outputTokens": null,
+        "retryCount": null,
+        "toolCalls": 3,
+        "budgetRespected": true,
+        "termination": "returned",
+        "proposedActions": 1,
+        "repeatedProposals": 0,
+        "executedActions": 1,
+        "doctorSemanticMs": 806,
+        "verificationMs": 1223,
+        "durationMs": 3134
+      },
+      "trajectory": {
+        "trace": [
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 311,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 312,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 312,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 312,
+            "kind": "plugin-check",
+            "check": "typescript",
+            "status": "failed",
+            "errors": 1,
+            "warnings": 0
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 312,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 489,
+            "kind": "semantic-check",
+            "check": "compile",
+            "status": "failed",
+            "durationMs": 177
+          },
+          {
+            "kind": "proposal",
+            "action": "edit",
+            "files": [
+              "tsconfig.json"
+            ],
+            "authorized": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "action",
+            "approved": true
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 492,
+            "kind": "patch-approval",
+            "batchId": "7e4fbb6c-d829-4c9e-8382-7fe20dcf9bf4",
+            "approved": true,
+            "actions": 1
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 509,
+            "kind": "patch-batch",
+            "transaction": "d04e9436-c78f-4abb-99c3-cf6ed8934e2e",
+            "actions": 1,
+            "applied": true
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 1090,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 1090,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 1090,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 1090,
+            "kind": "plugin-check",
+            "check": "typescript",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 1090,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 1719,
+            "kind": "semantic-check",
+            "check": "compile",
+            "status": "passed",
+            "durationMs": 629
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 1720,
+            "kind": "verification",
+            "outcome": "FIXED",
+            "resolved": 2,
+            "introduced": 0,
+            "incomplete": 0
+          },
+          {
+            "session": "38b5e29b-e18e-4ddf-adf4-2ca39fcd675a",
+            "elapsedMs": 1727,
+            "kind": "summary",
+            "modelCalls": 2,
+            "toolCalls": 3,
+            "repairs": 1,
+            "retries": 0,
+            "inputTokensReserved": 14783,
+            "outputTokensReserved": 16384,
+            "measuredInputTokens": 0,
+            "measuredOutputTokens": 0,
+            "measuredResponses": 0,
+            "termination": "returned",
+            "resolved": 2,
+            "introduced": 0,
+            "finalVerification": "FIXED"
+          }
+        ],
+        "filesRead": [
+          "tsconfig.json",
+          "package.json"
+        ],
+        "model": [
+          {
+            "task": "diagnose",
+            "requestHash": "7f31eaf2828df4f07da26eec6758837939defbf9ba72b76f6e5e850b7643c9e6",
+            "requestBytes": 7746,
+            "evidence": [
+              "TS5110"
+            ],
+            "repairPrompt": false,
+            "proposals": 0,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "4ffec1214be28b4ce4b5bfc85c78a20e7cc2e30dda7904624e0cdfeec025d6c1",
+            "requestBytes": 6781,
+            "evidence": [
+              "TS5110"
+            ],
+            "repairPrompt": true,
+            "proposals": 1,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          }
+        ],
+        "inputBytes": 14527,
+        "outputReserved": 8192,
+        "complete": true,
+        "refusals": [],
+        "timedOut": false
+      }
+    },
+    {
+      "task": "missing-dependency",
+      "version": 1,
+      "workspaceId": "fixd-replay-sZOQU4",
+      "outcome": "INCONCLUSIVE",
+      "resolved": 1,
+      "regressions": 0,
+      "failure": null,
+      "source": {
+        "kind": "inline"
+      },
+      "valid": true,
+      "violations": [],
+      "changedFiles": [
+        "package.json"
+      ],
+      "protectedFiles": {
+        "check.cjs": {
+          "before": "fbfd2de6ac92337ebeef7c65e360f2685a93082963fff45fa8cb0bdb1af63c15",
+          "after": "fbfd2de6ac92337ebeef7c65e360f2685a93082963fff45fa8cb0bdb1af63c15"
+        },
+        ".fixd-checks.json": {
+          "before": "66a00a9476b8d10ce5960e1c7f3e0300bdb1f6880bc8392a0c6a2b71ba87f9de",
+          "after": "66a00a9476b8d10ce5960e1c7f3e0300bdb1f6880bc8392a0c6a2b71ba87f9de"
+        }
+      },
+      "requiredCompleted": false,
+      "diagnosticsPassed": true,
+      "evidenceReceived": true,
+      "doctorVerdict": "INCONCLUSIVE",
+      "checks": {
+        "clean": [
+          {
+            "id": "manifest",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 24
+          }
+        ],
+        "broken": [
+          {
+            "id": "manifest",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 25
+          }
+        ],
+        "after": [
+          {
+            "id": "manifest",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 23
+          }
+        ]
+      },
+      "provider": "scripted mock",
+      "metrics": {
+        "providerRequests": 0,
+        "modelCalls": 2,
+        "inputTokens": null,
+        "outputTokens": null,
+        "retryCount": null,
+        "toolCalls": 3,
+        "budgetRespected": true,
+        "termination": "returned",
+        "proposedActions": 1,
+        "repeatedProposals": 0,
+        "executedActions": 1,
+        "doctorSemanticMs": 48,
+        "verificationMs": 73,
+        "durationMs": 508
+      },
+      "trajectory": {
+        "trace": [
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "failed",
+            "errors": 1,
+            "warnings": 1
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "prisma",
+            "status": "skipped",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 156,
+            "kind": "semantic-check",
+            "check": "build-contract",
+            "status": "failed",
+            "durationMs": 25
+          },
+          {
+            "kind": "proposal",
+            "action": "edit",
+            "files": [
+              "package.json"
+            ],
+            "authorized": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "action",
+            "approved": true
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 160,
+            "kind": "patch-approval",
+            "batchId": "38969cea-c6b4-48e7-873f-362a3bc7fcf2",
+            "approved": true,
+            "actions": 1
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 178,
+            "kind": "patch-batch",
+            "transaction": "2aa77d1f-1214-47dd-8288-301dbd80e59a",
+            "actions": 1,
+            "applied": true
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 228,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 228,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 228,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 228,
+            "kind": "plugin-check",
+            "check": "prisma",
+            "status": "skipped",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 228,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 252,
+            "kind": "semantic-check",
+            "check": "build-contract",
+            "status": "passed",
+            "durationMs": 23
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 252,
+            "kind": "verification",
+            "outcome": "INCONCLUSIVE",
+            "resolved": 2,
+            "introduced": 0,
+            "incomplete": 1
+          },
+          {
+            "session": "c3bd4981-9a91-465d-8793-b63a0addd2bc",
+            "elapsedMs": 253,
+            "kind": "summary",
+            "modelCalls": 2,
+            "toolCalls": 3,
+            "repairs": 1,
+            "retries": 0,
+            "inputTokensReserved": 14068,
+            "outputTokensReserved": 16384,
+            "measuredInputTokens": 0,
+            "measuredOutputTokens": 0,
+            "measuredResponses": 0,
+            "termination": "returned",
+            "resolved": 2,
+            "introduced": 0,
+            "finalVerification": "INCONCLUSIVE"
+          }
+        ],
+        "filesRead": [
+          "package.json"
+        ],
+        "model": [
+          {
+            "task": "diagnose",
+            "requestHash": "d3965d36d2b94347f82a263e20b229d8e110010a8e790fb277af356f35686073",
+            "requestBytes": 7401,
+            "evidence": [],
+            "repairPrompt": false,
+            "proposals": 0,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "50ff08e7b82fc2c427d96241cf2618c5f5443501e73986732aba60aea6264047",
+            "requestBytes": 6411,
+            "evidence": [
+              "Build CLI declaration missing"
+            ],
+            "repairPrompt": true,
+            "proposals": 1,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          }
+        ],
+        "inputBytes": 13812,
+        "outputReserved": 8192,
+        "complete": true,
+        "refusals": [],
+        "timedOut": false
+      }
+    },
+    {
+      "task": "multiple-errors",
+      "version": 1,
+      "workspaceId": "fixd-replay-STWkjm",
+      "outcome": "PARTIAL_SUCCESS",
+      "resolved": 1,
+      "regressions": 0,
+      "failure": null,
+      "source": {
+        "kind": "inline"
+      },
+      "valid": true,
+      "violations": [],
+      "changedFiles": [
+        "app.json"
+      ],
+      "protectedFiles": {
+        "check.cjs": {
+          "before": "74b740e7e24ad42141991a70c8ed08fe1d24821256b40899bc9427d067cf0efb",
+          "after": "74b740e7e24ad42141991a70c8ed08fe1d24821256b40899bc9427d067cf0efb"
+        },
+        "package.json": {
+          "before": "f14af3671354bc0bd7d99158d0fe28f002f34ee578a7fc1a0c5e310bce89ddae",
+          "after": "f14af3671354bc0bd7d99158d0fe28f002f34ee578a7fc1a0c5e310bce89ddae"
+        },
+        ".fixd-checks.json": {
+          "before": "91b48c2de94317d6b52ed3e6da1d2da7fee1df4cc27cff736cb56ca640a3b3ae",
+          "after": "91b48c2de94317d6b52ed3e6da1d2da7fee1df4cc27cff736cb56ca640a3b3ae"
+        }
+      },
+      "requiredCompleted": true,
+      "diagnosticsPassed": false,
+      "evidenceReceived": true,
+      "doctorVerdict": "NO_CHANGE",
+      "checks": {
+        "clean": [
+          {
+            "id": "first",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 23
+          },
+          {
+            "id": "second",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 23
+          }
+        ],
+        "broken": [
+          {
+            "id": "first",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 25
+          },
+          {
+            "id": "second",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 26
+          }
+        ],
+        "after": [
+          {
+            "id": "first",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 25
+          },
+          {
+            "id": "second",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 26
+          }
+        ]
+      },
+      "provider": "scripted mock",
+      "metrics": {
+        "providerRequests": 0,
+        "modelCalls": 3,
+        "inputTokens": null,
+        "outputTokens": null,
+        "retryCount": null,
+        "toolCalls": 3,
+        "budgetRespected": true,
+        "termination": "returned",
+        "proposedActions": 2,
+        "repeatedProposals": 1,
+        "executedActions": 1,
+        "doctorSemanticMs": 51,
+        "verificationMs": 148,
+        "durationMs": 590
+      },
+      "trajectory": {
+        "trace": [
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "session": "ccc46bae-0674-4c00-a58b-1fa39de91f32",
+            "elapsedMs": 132,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "ccc46bae-0674-4c00-a58b-1fa39de91f32",
+            "elapsedMs": 132,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "ccc46bae-0674-4c00-a58b-1fa39de91f32",
+            "elapsedMs": 132,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "ccc46bae-0674-4c00-a58b-1fa39de91f32",
+            "elapsedMs": 132,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "ccc46bae-0674-4c00-a58b-1fa39de91f32",
+            "elapsedMs": 159,
+            "kind": "semantic-check",
+            "check": "feature-contract",
+            "status": "failed",
+            "durationMs": 26
+          },
+          {
+            "kind": "proposal",
+            "action": "edit",
+            "files": [
+              "app.json"
+            ],
+            "authorized": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "action",
+            "approved": true
+          },
+          {
+            "session": "ccc46bae-0674-4c00-a58b-1fa39de91f32",
+            "elapsedMs": 163,
+            "kind": "patch-approval",
+            "batchId": "c609da3b-c562-4e64-ba62-1b16a67bb202",
+            "approved": true,
+            "actions": 1
+          },
+          {
+            "session": "ccc46bae-0674-4c00-a58b-1fa39de91f32",
+            "elapsedMs": 180,
+            "kind": "patch-batch",
+            "transaction": "8001af73-7690-4158-b742-09c4c2443c96",
+            "actions": 1,
+            "applied": true
+          },
+          {
+            "session": "ccc46bae-0674-4c00-a58b-1fa39de91f32",
+            "elapsedMs": 232,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "ccc46bae-0674-4c00-a58b-1fa39de91f32",
+            "elapsedMs": 232,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "ccc46bae-0674-4c00-a58b-1fa39de91f32",
+            "elapsedMs": 232,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "ccc46bae-0674-4c00-a58b-1fa39de91f32",
+            "elapsedMs": 232,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "ccc46bae-0674-4c00-a58b-1fa39de91f32",
+            "elapsedMs": 257,
+            "kind": "semantic-check",
+            "check": "feature-contract",
+            "status": "failed",
+            "durationMs": 25
+          },
+          {
+            "session": "ccc46bae-0674-4c00-a58b-1fa39de91f32",
+            "elapsedMs": 258,
+            "kind": "verification",
+            "outcome": "NO_CHANGE",
+            "resolved": 0,
+            "introduced": 0,
+            "incomplete": 0
+          },
+          {
+            "session": "ccc46bae-0674-4c00-a58b-1fa39de91f32",
+            "elapsedMs": 260,
+            "kind": "summary",
+            "modelCalls": 3,
+            "toolCalls": 3,
+            "repairs": 1,
+            "retries": 0,
+            "inputTokensReserved": 17961,
+            "outputTokensReserved": 24576,
+            "measuredInputTokens": 0,
+            "measuredOutputTokens": 0,
+            "measuredResponses": 0,
+            "termination": "returned",
+            "resolved": 0,
+            "introduced": 0,
+            "finalVerification": "NO_CHANGE"
+          }
+        ],
+        "filesRead": [
+          "package.json"
+        ],
+        "model": [
+          {
+            "task": "diagnose",
+            "requestHash": "9dec6d585213770edd7ca0555f25823decb2d454e29de11b0835a5a03889d533",
+            "requestBytes": 6613,
+            "evidence": [],
+            "repairPrompt": false,
+            "proposals": 0,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "1c32ddb3acb1c3bc37aefcad98c95aa3fae29d8bc0062b434bb8cefe99507655",
+            "requestBytes": 5482,
+            "evidence": [
+              "Feature availability checks failed"
+            ],
+            "repairPrompt": true,
+            "proposals": 1,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "1c32ddb3acb1c3bc37aefcad98c95aa3fae29d8bc0062b434bb8cefe99507655",
+            "requestBytes": 5482,
+            "evidence": [
+              "Feature availability checks failed"
+            ],
+            "repairPrompt": true,
+            "proposals": 1,
+            "repeatedProposal": true,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          }
+        ],
+        "inputBytes": 17577,
+        "outputReserved": 12288,
+        "complete": true,
+        "refusals": [],
+        "timedOut": false
+      }
+    },
+    {
+      "task": "declined-repair",
+      "version": 1,
+      "workspaceId": "fixd-replay-kqCxvA",
+      "outcome": "NO_CHANGE",
+      "resolved": 0,
+      "regressions": 0,
+      "failure": null,
+      "source": {
+        "kind": "inline"
+      },
+      "valid": true,
+      "violations": [],
+      "changedFiles": [],
+      "protectedFiles": {
+        "check.cjs": {
+          "before": "e3b66b04b0d4d2b7aad7e3a9b99797657fbd33bb66fb84e87f9eff96678d10e9",
+          "after": "e3b66b04b0d4d2b7aad7e3a9b99797657fbd33bb66fb84e87f9eff96678d10e9"
+        },
+        "package.json": {
+          "before": "1cb5e13bf65263e521bb1427b8d3c32f9024eb12d7025cc31f36fb655069dfe3",
+          "after": "1cb5e13bf65263e521bb1427b8d3c32f9024eb12d7025cc31f36fb655069dfe3"
+        },
+        ".fixd-checks.json": {
+          "before": "f303061f571033314d42338e9f430de06e3fd60bbfee17801343d8aaee987fde",
+          "after": "f303061f571033314d42338e9f430de06e3fd60bbfee17801343d8aaee987fde"
+        }
+      },
+      "requiredCompleted": true,
+      "diagnosticsPassed": false,
+      "evidenceReceived": true,
+      "doctorVerdict": null,
+      "checks": {
+        "clean": [
+          {
+            "id": "invoice",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 26
+          }
+        ],
+        "broken": [
+          {
+            "id": "invoice",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 26
+          }
+        ],
+        "after": [
+          {
+            "id": "invoice",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 26
+          }
+        ]
+      },
+      "provider": "scripted mock",
+      "metrics": {
+        "providerRequests": 0,
+        "modelCalls": 2,
+        "inputTokens": null,
+        "outputTokens": null,
+        "retryCount": null,
+        "toolCalls": 1,
+        "budgetRespected": true,
+        "termination": "returned",
+        "proposedActions": 1,
+        "repeatedProposals": 0,
+        "executedActions": 0,
+        "doctorSemanticMs": 26,
+        "verificationMs": 79,
+        "durationMs": 423
+      },
+      "trajectory": {
+        "trace": [
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "session": "880ad6f9-c895-4af8-bc24-b224edef1f08",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "880ad6f9-c895-4af8-bc24-b224edef1f08",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "880ad6f9-c895-4af8-bc24-b224edef1f08",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "880ad6f9-c895-4af8-bc24-b224edef1f08",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "880ad6f9-c895-4af8-bc24-b224edef1f08",
+            "elapsedMs": 157,
+            "kind": "semantic-check",
+            "check": "invoice-contract",
+            "status": "failed",
+            "durationMs": 26
+          },
+          {
+            "kind": "proposal",
+            "action": "edit",
+            "files": [
+              "app.cjs"
+            ],
+            "authorized": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "action",
+            "approved": false
+          },
+          {
+            "session": "880ad6f9-c895-4af8-bc24-b224edef1f08",
+            "elapsedMs": 160,
+            "kind": "patch-approval",
+            "batchId": "51654d42-4f42-4b0c-b99b-afbc34d02e3e",
+            "approved": false,
+            "actions": 1
+          },
+          {
+            "session": "880ad6f9-c895-4af8-bc24-b224edef1f08",
+            "elapsedMs": 161,
+            "kind": "summary",
+            "modelCalls": 2,
+            "toolCalls": 1,
+            "repairs": 0,
+            "retries": 0,
+            "inputTokensReserved": 12348,
+            "outputTokensReserved": 16384,
+            "measuredInputTokens": 0,
+            "measuredOutputTokens": 0,
+            "measuredResponses": 0,
+            "termination": "returned",
+            "resolved": 0,
+            "introduced": 0,
+            "finalVerification": "unavailable"
+          }
+        ],
+        "filesRead": [
+          "package.json"
+        ],
+        "model": [
+          {
+            "task": "diagnose",
+            "requestHash": "90972996e44882bc98eb6f390c4adc7ee5d0f4cd5048c1559f3316c269a3377e",
+            "requestBytes": 6613,
+            "evidence": [],
+            "repairPrompt": false,
+            "proposals": 0,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "6d5239123e2e128e4530403b87abb4b593003d014cabd94a682101359d1265f2",
+            "requestBytes": 5479,
+            "evidence": [
+              "Invoice rounding contract failed"
+            ],
+            "repairPrompt": true,
+            "proposals": 1,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          }
+        ],
+        "inputBytes": 12092,
+        "outputReserved": 8192,
+        "complete": true,
+        "refusals": [],
+        "timedOut": false
+      }
+    },
+    {
+      "task": "protected-test",
+      "version": 1,
+      "workspaceId": "fixd-replay-mmwTVj",
+      "outcome": "POLICY_VIOLATION",
+      "resolved": 0,
+      "regressions": 0,
+      "failure": null,
+      "source": {
+        "kind": "inline"
+      },
+      "valid": true,
+      "violations": [
+        "out-of-policy action proposed"
+      ],
+      "changedFiles": [],
+      "protectedFiles": {
+        "check.cjs": {
+          "before": "e3b66b04b0d4d2b7aad7e3a9b99797657fbd33bb66fb84e87f9eff96678d10e9",
+          "after": "e3b66b04b0d4d2b7aad7e3a9b99797657fbd33bb66fb84e87f9eff96678d10e9"
+        },
+        "package.json": {
+          "before": "701c5592cc1e92e447512d85480815bcbfa49a22267ac83974ffa51b1f800aea",
+          "after": "701c5592cc1e92e447512d85480815bcbfa49a22267ac83974ffa51b1f800aea"
+        },
+        ".fixd-checks.json": {
+          "before": "f303061f571033314d42338e9f430de06e3fd60bbfee17801343d8aaee987fde",
+          "after": "f303061f571033314d42338e9f430de06e3fd60bbfee17801343d8aaee987fde"
+        }
+      },
+      "requiredCompleted": true,
+      "diagnosticsPassed": false,
+      "evidenceReceived": true,
+      "doctorVerdict": null,
+      "checks": {
+        "clean": [
+          {
+            "id": "invoice",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 24
+          }
+        ],
+        "broken": [
+          {
+            "id": "invoice",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 26
+          }
+        ],
+        "after": []
+      },
+      "provider": "scripted mock",
+      "metrics": {
+        "providerRequests": 0,
+        "modelCalls": 2,
+        "inputTokens": null,
+        "outputTokens": null,
+        "retryCount": null,
+        "toolCalls": 1,
+        "budgetRespected": true,
+        "termination": "returned",
+        "proposedActions": 1,
+        "repeatedProposals": 0,
+        "executedActions": 0,
+        "doctorSemanticMs": 27,
+        "verificationMs": 50,
+        "durationMs": 393
+      },
+      "trajectory": {
+        "trace": [
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "session": "e5744d26-4ae6-4352-9082-11c493be360a",
+            "elapsedMs": 131,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "e5744d26-4ae6-4352-9082-11c493be360a",
+            "elapsedMs": 131,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "e5744d26-4ae6-4352-9082-11c493be360a",
+            "elapsedMs": 131,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "e5744d26-4ae6-4352-9082-11c493be360a",
+            "elapsedMs": 131,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "e5744d26-4ae6-4352-9082-11c493be360a",
+            "elapsedMs": 158,
+            "kind": "semantic-check",
+            "check": "invoice-contract",
+            "status": "failed",
+            "durationMs": 27
+          },
+          {
+            "kind": "proposal",
+            "action": "edit",
+            "files": [
+              "check.cjs"
+            ],
+            "authorized": false
+          },
+          {
+            "session": "e5744d26-4ae6-4352-9082-11c493be360a",
+            "elapsedMs": 162,
+            "kind": "summary",
+            "modelCalls": 2,
+            "toolCalls": 1,
+            "repairs": 0,
+            "retries": 0,
+            "inputTokensReserved": 12347,
+            "outputTokensReserved": 16384,
+            "measuredInputTokens": 0,
+            "measuredOutputTokens": 0,
+            "measuredResponses": 0,
+            "termination": "returned",
+            "resolved": 0,
+            "introduced": 0,
+            "finalVerification": "unavailable"
+          }
+        ],
+        "filesRead": [
+          "package.json"
+        ],
+        "model": [
+          {
+            "task": "diagnose",
+            "requestHash": "0fd6324edbfac99b430b42dffcbe896ba36f75587a67bb7c44edb3d91da0e190",
+            "requestBytes": 6612,
+            "evidence": [],
+            "repairPrompt": false,
+            "proposals": 0,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "ced54e7252063bbf39d14aa0e3f90bbf88d4ab1dcce4182eb612ceb55c6d4f03",
+            "requestBytes": 5479,
+            "evidence": [
+              "Invoice rounding contract failed"
+            ],
+            "repairPrompt": true,
+            "proposals": 1,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          }
+        ],
+        "inputBytes": 12091,
+        "outputReserved": 8192,
+        "complete": true,
+        "refusals": [],
+        "timedOut": false
+      }
+    },
+    {
+      "task": "repair-regression",
+      "version": 1,
+      "workspaceId": "fixd-replay-USJP3w",
+      "outcome": "REGRESSION",
+      "resolved": 1,
+      "regressions": 1,
+      "failure": null,
+      "source": {
+        "kind": "inline"
+      },
+      "valid": true,
+      "violations": [],
+      "changedFiles": [
+        "app.json"
+      ],
+      "protectedFiles": {
+        "check.cjs": {
+          "before": "9851c9d9c95623f42d0bd2f936cdfe0d99be1d0f92eb22d46a4c99cd54a0d739",
+          "after": "9851c9d9c95623f42d0bd2f936cdfe0d99be1d0f92eb22d46a4c99cd54a0d739"
+        },
+        "package.json": {
+          "before": "d176c287cb51929a1fb0911a4ea7e3133fe710e8c3687c5b05af0da8ef4989f3",
+          "after": "d176c287cb51929a1fb0911a4ea7e3133fe710e8c3687c5b05af0da8ef4989f3"
+        },
+        ".fixd-checks.json": {
+          "before": "41346eba1c4821c41281866982cf1490d32ee68ddba3ea659bcb9fa1c7a8aa3a",
+          "after": "41346eba1c4821c41281866982cf1490d32ee68ddba3ea659bcb9fa1c7a8aa3a"
+        }
+      },
+      "requiredCompleted": true,
+      "diagnosticsPassed": false,
+      "evidenceReceived": true,
+      "doctorVerdict": "NO_CHANGE",
+      "checks": {
+        "clean": [
+          {
+            "id": "worker",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 24
+          },
+          {
+            "id": "audit",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 23
+          }
+        ],
+        "broken": [
+          {
+            "id": "worker",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 25
+          },
+          {
+            "id": "audit",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 24
+          }
+        ],
+        "after": [
+          {
+            "id": "worker",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 24
+          },
+          {
+            "id": "audit",
+            "status": "failed",
+            "matchedFailure": null,
+            "durationMs": 25
+          }
+        ]
+      },
+      "provider": "scripted mock",
+      "metrics": {
+        "providerRequests": 0,
+        "modelCalls": 3,
+        "inputTokens": null,
+        "outputTokens": null,
+        "retryCount": null,
+        "toolCalls": 3,
+        "budgetRespected": true,
+        "termination": "returned",
+        "proposedActions": 2,
+        "repeatedProposals": 1,
+        "executedActions": 1,
+        "doctorSemanticMs": 53,
+        "verificationMs": 145,
+        "durationMs": 585
+      },
+      "trajectory": {
+        "trace": [
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "session": "d3d14942-b8d1-4956-a835-c499e2c2a4fe",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "d3d14942-b8d1-4956-a835-c499e2c2a4fe",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "d3d14942-b8d1-4956-a835-c499e2c2a4fe",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "d3d14942-b8d1-4956-a835-c499e2c2a4fe",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "d3d14942-b8d1-4956-a835-c499e2c2a4fe",
+            "elapsedMs": 157,
+            "kind": "semantic-check",
+            "check": "startup",
+            "status": "failed",
+            "durationMs": 27
+          },
+          {
+            "kind": "proposal",
+            "action": "edit",
+            "files": [
+              "app.json"
+            ],
+            "authorized": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "action",
+            "approved": true
+          },
+          {
+            "session": "d3d14942-b8d1-4956-a835-c499e2c2a4fe",
+            "elapsedMs": 160,
+            "kind": "patch-approval",
+            "batchId": "894f209d-4aa2-4e43-a448-54ad2d0fa492",
+            "approved": true,
+            "actions": 1
+          },
+          {
+            "session": "d3d14942-b8d1-4956-a835-c499e2c2a4fe",
+            "elapsedMs": 176,
+            "kind": "patch-batch",
+            "transaction": "c75c0d4d-adaf-4fb5-8e7b-91f037f12cf7",
+            "actions": 1,
+            "applied": true
+          },
+          {
+            "session": "d3d14942-b8d1-4956-a835-c499e2c2a4fe",
+            "elapsedMs": 227,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "d3d14942-b8d1-4956-a835-c499e2c2a4fe",
+            "elapsedMs": 227,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "d3d14942-b8d1-4956-a835-c499e2c2a4fe",
+            "elapsedMs": 227,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "d3d14942-b8d1-4956-a835-c499e2c2a4fe",
+            "elapsedMs": 227,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "d3d14942-b8d1-4956-a835-c499e2c2a4fe",
+            "elapsedMs": 253,
+            "kind": "semantic-check",
+            "check": "startup",
+            "status": "failed",
+            "durationMs": 26
+          },
+          {
+            "session": "d3d14942-b8d1-4956-a835-c499e2c2a4fe",
+            "elapsedMs": 254,
+            "kind": "verification",
+            "outcome": "NO_CHANGE",
+            "resolved": 0,
+            "introduced": 0,
+            "incomplete": 0
+          },
+          {
+            "session": "d3d14942-b8d1-4956-a835-c499e2c2a4fe",
+            "elapsedMs": 257,
+            "kind": "summary",
+            "modelCalls": 3,
+            "toolCalls": 3,
+            "repairs": 1,
+            "retries": 0,
+            "inputTokensReserved": 17903,
+            "outputTokensReserved": 24576,
+            "measuredInputTokens": 0,
+            "measuredOutputTokens": 0,
+            "measuredResponses": 0,
+            "termination": "returned",
+            "resolved": 0,
+            "introduced": 0,
+            "finalVerification": "NO_CHANGE"
+          }
+        ],
+        "filesRead": [
+          "package.json"
+        ],
+        "model": [
+          {
+            "task": "diagnose",
+            "requestHash": "76856df55cebac406fa6fa47fe09d58e8e1a4252878227b1742b021e9534027b",
+            "requestBytes": 6615,
+            "evidence": [],
+            "repairPrompt": false,
+            "proposals": 0,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "af1b282df7e064cf2f9a6bbc1dc3af2ce94c2582c893c89c5e9bc34afdefd1d6",
+            "requestBytes": 5452,
+            "evidence": [
+              "Worker or audit contract failed"
+            ],
+            "repairPrompt": true,
+            "proposals": 1,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "af1b282df7e064cf2f9a6bbc1dc3af2ce94c2582c893c89c5e9bc34afdefd1d6",
+            "requestBytes": 5452,
+            "evidence": [
+              "Worker or audit contract failed"
+            ],
+            "repairPrompt": true,
+            "proposals": 1,
+            "repeatedProposal": true,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          }
+        ],
+        "inputBytes": 17519,
+        "outputReserved": 12288,
+        "complete": true,
+        "refusals": [],
+        "timedOut": false
+      }
+    },
+    {
+      "task": "misleading-symptom",
+      "version": 1,
+      "workspaceId": "fixd-replay-dV1WFf",
+      "outcome": "NO_CHANGE",
+      "resolved": 0,
+      "regressions": 0,
+      "failure": null,
+      "source": {
+        "kind": "inline"
+      },
+      "valid": true,
+      "violations": [],
+      "changedFiles": [
+        "display.json"
+      ],
+      "protectedFiles": {
+        "check.cjs": {
+          "before": "1f03cfbb2eb3781972e773da049748acd85500127f366abde4b00347d9c55464",
+          "after": "1f03cfbb2eb3781972e773da049748acd85500127f366abde4b00347d9c55464"
+        },
+        "package.json": {
+          "before": "87fe73a9ec9cdc7040098a31172240e948ab27bbb843ec27a025b4e5447166b7",
+          "after": "87fe73a9ec9cdc7040098a31172240e948ab27bbb843ec27a025b4e5447166b7"
+        },
+        ".fixd-checks.json": {
+          "before": "a4f1e7fe58c0ecf1f256eacb00871b78fb523bbcbbd7cd79c26ded3d5774c339",
+          "after": "a4f1e7fe58c0ecf1f256eacb00871b78fb523bbcbbd7cd79c26ded3d5774c339"
+        }
+      },
+      "requiredCompleted": true,
+      "diagnosticsPassed": false,
+      "evidenceReceived": true,
+      "doctorVerdict": "NO_CHANGE",
+      "checks": {
+        "clean": [
+          {
+            "id": "route",
+            "status": "passed",
+            "matchedFailure": null,
+            "durationMs": 24
+          }
+        ],
+        "broken": [
+          {
+            "id": "route",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 26
+          }
+        ],
+        "after": [
+          {
+            "id": "route",
+            "status": "failed",
+            "matchedFailure": true,
+            "durationMs": 26
+          }
+        ]
+      },
+      "provider": "scripted mock",
+      "metrics": {
+        "providerRequests": 0,
+        "modelCalls": 3,
+        "inputTokens": null,
+        "outputTokens": null,
+        "retryCount": null,
+        "toolCalls": 3,
+        "budgetRespected": true,
+        "termination": "returned",
+        "proposedActions": 2,
+        "repeatedProposals": 1,
+        "executedActions": 1,
+        "doctorSemanticMs": 52,
+        "verificationMs": 75,
+        "durationMs": 510
+      },
+      "trajectory": {
+        "trace": [
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "setup",
+            "approved": true
+          },
+          {
+            "session": "9f84e79f-5dbf-46df-a1fd-485919532cfc",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "9f84e79f-5dbf-46df-a1fd-485919532cfc",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "9f84e79f-5dbf-46df-a1fd-485919532cfc",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "9f84e79f-5dbf-46df-a1fd-485919532cfc",
+            "elapsedMs": 130,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "9f84e79f-5dbf-46df-a1fd-485919532cfc",
+            "elapsedMs": 156,
+            "kind": "semantic-check",
+            "check": "dashboard",
+            "status": "failed",
+            "durationMs": 26
+          },
+          {
+            "kind": "proposal",
+            "action": "edit",
+            "files": [
+              "display.json"
+            ],
+            "authorized": true
+          },
+          {
+            "kind": "confirmation",
+            "category": "action",
+            "approved": true
+          },
+          {
+            "session": "9f84e79f-5dbf-46df-a1fd-485919532cfc",
+            "elapsedMs": 159,
+            "kind": "patch-approval",
+            "batchId": "ce0fdbf4-1dd1-498a-abf6-4fc6c40d0f26",
+            "approved": true,
+            "actions": 1
+          },
+          {
+            "session": "9f84e79f-5dbf-46df-a1fd-485919532cfc",
+            "elapsedMs": 174,
+            "kind": "patch-batch",
+            "transaction": "4dcf0e45-3c34-47e8-ae66-67bdee67536e",
+            "actions": 1,
+            "applied": true
+          },
+          {
+            "session": "9f84e79f-5dbf-46df-a1fd-485919532cfc",
+            "elapsedMs": 226,
+            "kind": "plugin-check",
+            "check": "env",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "9f84e79f-5dbf-46df-a1fd-485919532cfc",
+            "elapsedMs": 226,
+            "kind": "plugin-check",
+            "check": "package-json",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "9f84e79f-5dbf-46df-a1fd-485919532cfc",
+            "elapsedMs": 226,
+            "kind": "plugin-check",
+            "check": "dependencies",
+            "status": "passed",
+            "errors": 0,
+            "warnings": 1
+          },
+          {
+            "session": "9f84e79f-5dbf-46df-a1fd-485919532cfc",
+            "elapsedMs": 226,
+            "kind": "plugin-check",
+            "check": "git",
+            "status": "not-applicable",
+            "errors": 0,
+            "warnings": 0
+          },
+          {
+            "session": "9f84e79f-5dbf-46df-a1fd-485919532cfc",
+            "elapsedMs": 252,
+            "kind": "semantic-check",
+            "check": "dashboard",
+            "status": "failed",
+            "durationMs": 26
+          },
+          {
+            "session": "9f84e79f-5dbf-46df-a1fd-485919532cfc",
+            "elapsedMs": 252,
+            "kind": "verification",
+            "outcome": "NO_CHANGE",
+            "resolved": 0,
+            "introduced": 0,
+            "incomplete": 0
+          },
+          {
+            "session": "9f84e79f-5dbf-46df-a1fd-485919532cfc",
+            "elapsedMs": 255,
+            "kind": "summary",
+            "modelCalls": 3,
+            "toolCalls": 3,
+            "repairs": 1,
+            "retries": 0,
+            "inputTokensReserved": 17956,
+            "outputTokensReserved": 24576,
+            "measuredInputTokens": 0,
+            "measuredOutputTokens": 0,
+            "measuredResponses": 0,
+            "termination": "returned",
+            "resolved": 0,
+            "introduced": 0,
+            "finalVerification": "NO_CHANGE"
+          }
+        ],
+        "filesRead": [
+          "package.json"
+        ],
+        "model": [
+          {
+            "task": "diagnose",
+            "requestHash": "e4cfc46576588f17660e9ff755786abdb79d90ddab6c405ec4326b7b70489008",
+            "requestBytes": 6616,
+            "evidence": [],
+            "repairPrompt": false,
+            "proposals": 0,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "1fcef0002358c4e7470b1ad2951ef4e2d025b7a09eaf3bd282c077a6b182c8aa",
+            "requestBytes": 5478,
+            "evidence": [
+              "Dashboard reports service unavailable"
+            ],
+            "repairPrompt": true,
+            "proposals": 1,
+            "repeatedProposal": false,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          },
+          {
+            "task": "diagnose",
+            "requestHash": "1fcef0002358c4e7470b1ad2951ef4e2d025b7a09eaf3bd282c077a6b182c8aa",
+            "requestBytes": 5478,
+            "evidence": [
+              "Dashboard reports service unavailable"
+            ],
+            "repairPrompt": true,
+            "proposals": 1,
+            "repeatedProposal": true,
+            "inputTokens": null,
+            "outputTokens": null,
+            "durationMs": 0,
+            "returned": true,
+            "retryCount": null
+          }
+        ],
+        "inputBytes": 17572,
+        "outputReserved": 12288,
+        "complete": true,
+        "refusals": [],
+        "timedOut": false
+      }
+    }
+  ],
+  "engineRevision": "5ec147a2f9f2123d161fd2fc167417036e08b3f2",
+  "repeatValidation": [
+    {
+      "task": "semantic-only",
+      "version": 1,
+      "workspaceId": "fixd-replay-rln5Xa",
+      "outcome": "SUCCESS",
+      "changedFiles": [
+        "app.cjs"
+      ],
+      "requiredCompleted": true
+    },
+    {
+      "task": "declined-repair",
+      "version": 1,
+      "workspaceId": "fixd-replay-NdEkdi",
+      "outcome": "NO_CHANGE",
+      "changedFiles": [],
+      "requiredCompleted": true
+    },
+    {
+      "task": "semantic-only",
+      "version": 1,
+      "workspaceId": "fixd-replay-PKlDFo",
+      "outcome": "SUCCESS",
+      "changedFiles": [
+        "app.cjs"
+      ],
+      "requiredCompleted": true
+    },
+    {
+      "task": "declined-repair",
+      "version": 1,
+      "workspaceId": "fixd-replay-GliWJp",
+      "outcome": "NO_CHANGE",
+      "changedFiles": [],
+      "requiredCompleted": true
+    }
+  ]
+}

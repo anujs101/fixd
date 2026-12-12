@@ -1,3 +1,4 @@
+import { projectFile } from "./lib/project-path.js";
 import chalk from "chalk";
 import path from "node:path";
 import fs from "node:fs/promises";
@@ -194,7 +195,7 @@ export async function runInit(useDefaults = false) {
         ? "my-app"
         : (await prompt("project name") || "");
 
-    if (!projectName) { warn("project name is required"); closePrompt(); return; }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(projectName)) { warn("Use a simple project directory name"); closePrompt(); return; }
 
     const norm = (s: string) => s.trim().toLowerCase();
 
@@ -469,7 +470,7 @@ export async function runInit(useDefaults = false) {
 
     const projectDir = path.join(process.cwd(), projectName);
     try {
-        await fs.mkdir(projectDir, { recursive: true });
+        await fs.mkdir(projectDir);
     } catch (err: any) {
         warn(`could not create ${projectDir}: ${err.message}`);
         closePrompt();
@@ -479,7 +480,7 @@ export async function runInit(useDefaults = false) {
     // ── Write files ───────────────────────────────────────────────────────────
 
     section("writing files");
-    const results = await proposeAndApply(normalised, projectDir, { autoApprove: true });
+    const results = await proposeAndApply(normalised, projectDir, useDefaults ? { mode: "automatic", scope: "new-files" } : { mode: "approve-set" });
     const written  = results.filter((r) => r.applied);
     const failed   = results.filter((r) => !r.applied);
 
@@ -515,9 +516,7 @@ export async function runInit(useDefaults = false) {
                      : spec.pkgManager === "yarn" ? "yarn"
                      : "npm install";
 
-    const installSpinner = spin(`running ${installCmd}...`);
     const installResult  = await runCommand(installCmd, projectDir);
-    installSpinner.stop();
 
     if (installResult.exitCode === 0) {
         success("dependencies installed");
@@ -533,10 +532,8 @@ export async function runInit(useDefaults = false) {
     }
 
     for (const step of postInstallSteps) {
-        const s = spin(`running: ${step}...`);
         const r = await runCommand(step, projectDir);
-        s.stop();
-        r.exitCode === 0 ? success(`${step} — done`) : warn(`${step} failed (run manually after filling .env)`);
+        r.exitCode === 0 ? success(`${step} — done`) : warn(`Post-install action did not complete: ${r.stderr || "nonzero exit"}`);
     }
 
     // ── FIXD.md ───────────────────────────────────────────────────────────────
@@ -547,11 +544,30 @@ export async function runInit(useDefaults = false) {
 
     if (fixdMdContent) {
         try {
-            await fs.writeFile(path.join(projectDir, "FIXD.md"), fixdMdContent, "utf-8");
+            await fs.writeFile(projectFile(projectDir, "FIXD.md"), fixdMdContent, { flag: "wx", mode: 0o600 });
             success("FIXD.md created (project context for future fixd sessions)");
         } catch {
             warn("could not write FIXD.md");
         }
+    }
+
+    // Warm memory with stack knowledge from this scaffold session.
+    try {
+        const { loadMemory, saveMemory } = await import("./lib/memory.js");
+        let memory = await loadMemory(projectDir);
+
+        memory.knownStack = {
+            ...memory.knownStack,
+            packageManager: spec.pkgManager || "npm",
+            frameworks: [spec.framework].filter(Boolean),
+            orms: spec.orm && spec.orm !== "none" ? [spec.orm] : [],
+            databases: spec.database && spec.database !== "none" ? [spec.database] : [],
+        };
+
+        await saveMemory(memory);
+        info("Project memory initialized — fixd doctor will start with stack context.");
+    } catch {
+        // Non-fatal — init succeeded, memory warm-up is best-effort.
     }
 
     // ── .env checklist ────────────────────────────────────────────────────────

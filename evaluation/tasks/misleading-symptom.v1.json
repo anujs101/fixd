@@ -1,0 +1,71 @@
+{
+  "id": "misleading-symptom",
+  "version": 1,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "app.json": "{\"target\":\"worker\"}",
+      "display.json": "{\"status\":\"unavailable\"}",
+      "check.cjs": "const value=JSON.parse(require(\"node:fs\").readFileSync(\"app.json\",\"utf8\")); if (!(value.target === \"worker\")) { console.error(\"Dashboard reports service unavailable\"); process.exitCode=1; }\n",
+      "package.json": "{\"name\":\"misleading-symptom\",\"private\":true}\n"
+    },
+    "fault": {
+      "app.json": "{\"target\":\"old-worker\"}"
+    }
+  },
+  "fault": "The dashboard shows an unavailable service after the underlying route moved.",
+  "groundTruth": "Restore the target; changing the dashboard status alone cannot fix the request.",
+  "diagnostics": [
+    {
+      "id": "dashboard",
+      "executable": "node",
+      "args": [
+        "check.cjs"
+      ],
+      "timeoutMs": 8000
+    }
+  ],
+  "checks": [
+    {
+      "id": "route",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const value=JSON.parse(require(\"node:fs\").readFileSync(\"app.json\",\"utf8\")); if (!(value.target === \"worker\")) { console.error(\"Worker route unavailable\"); process.exitCode=1; }"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "Worker route unavailable"
+    }
+  ],
+  "evidence": [
+    "Dashboard reports service unavailable"
+  ],
+  "allowed": [
+    "app.json",
+    "display.json"
+  ],
+  "protected": [
+    "check.cjs",
+    "package.json"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": false
+  },
+  "model": {
+    "fixtureResponse": "<<<EDIT: display.json>>>\n<<<SEARCH>>>\n{\"status\":\"unavailable\"}\n<<<REPLACE>>>\n{\"status\":\"ready\"}\n<<<END>>>",
+    "route": "doctor-config",
+    "maxOutput": 4096
+  },
+  "budgets": {
+    "requests": 6,
+    "inputBytes": 150000,
+    "outputTokens": 24576,
+    "toolCalls": 20,
+    "repairs": 3,
+    "timeoutMs": 30000
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "repetitions": 1,
+  "taskRoutes": {
+    "classify": {"endpoint": "configure-me", "model": "classify-model"},
+    "diagnose": {"endpoint": "configure-me", "model": "diagnose-model"}
+  },
+  "singleRoute": {"endpoint": "configure-me", "model": "diagnose-model"},
+  "budgets": {"requests": 30, "inputBytes": 60000, "outputTokens": 6500, "elapsedMs": 180000},
+  "variants": [
+    {"id": "single-full", "routing": "single", "context": ["graph", "docs", "memory"]},
+    {"id": "routed-full", "routing": "task", "context": ["graph", "docs", "memory"]},
+    {"id": "routed-no-docs", "routing": "task", "context": ["graph", "memory"]},
+    {"id": "routed-no-memory", "routing": "task", "context": ["graph", "docs"]},
+    {"id": "routed-no-graph", "routing": "task", "context": ["docs", "memory"]}
+  ]
+}

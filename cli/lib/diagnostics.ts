@@ -1,3 +1,7 @@
+import { event } from "./session-budget.js";
+import { sessionInteraction } from "./session-interaction.js";
+import { commandEnvironment } from "./execution-policy.js";
+import type { CheckStatus } from "./verification.js";
 /**
  * diagnostics.ts — Stack-aware project diagnostics
  *
@@ -6,7 +10,7 @@
  * into a unified ParsedError[] format.
  *
  * Supported stacks:
- *   TypeScript / JavaScript (Node, Bun, Deno)
+ *   JavaScript (ESLint)
  *   Python (mypy, flake8, pylint)
  *   Rust (cargo check)
  *   Go (go vet, go build)
@@ -18,9 +22,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { exec } from "node:child_process";
-import { promisify } from "node:util";
 
-const execAsync = promisify(exec);
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -37,6 +39,7 @@ export interface ParsedError {
 export interface CheckerResult {
     checker: string;           // e.g. "tsc --noEmit"
     stack: string;             // e.g. "TypeScript", "Rust"
+    status?: CheckStatus;
     passed: boolean;
     errors: ParsedError[];
     warnings: ParsedError[];
@@ -67,41 +70,32 @@ function stripProjectPath(file: string, projectPath: string): string {
     return file.replace(projectPath + path.sep, "").replace(projectPath + "/", "");
 }
 
-/** tsc: src/foo.ts(12,5): error TS2345: message */
-function parseTsc(stdout: string, stderr: string, projectPath: string): ParsedError[] {
-    const out = stdout + "\n" + stderr;
-    const errors: ParsedError[] = [];
-    const re = /^([^(\n]+)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s+(.+)$/gm;
-    let m;
-    while ((m = re.exec(out)) !== null) {
-        errors.push({
-            file: stripProjectPath(m[1].trim(), projectPath),
-            line: parseInt(m[2]),
-            col: parseInt(m[3]),
-            code: m[5],
-            severity: m[4] === "error" ? "error" : "warning",
-            message: m[6].trim(),
-            raw: m[0],
-        });
-    }
-    return errors;
-}
-
-/** eslint (compact format): file: line:col: severity [rule] message */
+/** The built-in JSON formatter works with both legacy and flat ESLint configs. */
 function parseEslint(stdout: string, _stderr: string, projectPath: string): ParsedError[] {
+    let results: unknown;
+    try {
+        results = JSON.parse(stdout);
+    } catch {
+        return [];
+    }
+    if (!Array.isArray(results)) return [];
+
     const errors: ParsedError[] = [];
-    const re = /^([^:]+):\s+line\s+(\d+),\s+col\s+(\d+),\s+(Error|Warning|Info)\s+-\s+(.+?)(?:\s+\(([^)]+)\))?$/gm;
-    let m;
-    while ((m = re.exec(stdout)) !== null) {
-        errors.push({
-            file: stripProjectPath(m[1].trim(), projectPath),
-            line: parseInt(m[2]),
-            col: parseInt(m[3]),
-            severity: m[4].toLowerCase() === "error" ? "error" : "warning",
-            code: m[6],
-            message: m[5].trim(),
-            raw: m[0],
-        });
+    for (const result of results) {
+        if (typeof result?.filePath !== "string" || !Array.isArray(result.messages)) continue;
+        const file = path.isAbsolute(result.filePath) ? path.relative(projectPath, result.filePath) : result.filePath;
+        for (const message of result.messages) {
+            if (typeof message?.message !== "string" || (message.severity !== 1 && message.severity !== 2)) continue;
+            errors.push({
+                file,
+                line: typeof message.line === "number" ? message.line : undefined,
+                col: typeof message.column === "number" ? message.column : undefined,
+                severity: message.severity === 2 ? "error" : "warning",
+                code: typeof message.ruleId === "string" ? message.ruleId : undefined,
+                message: message.message,
+                raw: JSON.stringify(message),
+            });
+        }
     }
     return errors;
 }
@@ -219,17 +213,10 @@ function parseGeneric(stdout: string, stderr: string, _projectPath: string): Par
 
 const STACK_CHECKERS: StackChecker[] = [
     {
-        stack: "TypeScript",
-        indicators: ["tsconfig.json", "tsconfig.base.json"],
-        command: "node_modules/.bin/tsc --noEmit",
-        fallbacks: ["npx --no tsc --noEmit"],
-        parseOutput: parseTsc,
-    },
-    {
         stack: "JavaScript (ESLint)",
         indicators: [".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yaml", "eslint.config.js", "eslint.config.mjs"],
-        command: "node_modules/.bin/eslint . --ext .js,.jsx,.ts,.tsx --format compact --max-warnings 0",
-        fallbacks: ["npx --no eslint . --ext .js,.jsx,.ts,.tsx --format compact --max-warnings 0"],
+        command: "node_modules/.bin/eslint . --ext .js,.jsx,.ts,.tsx --format json --max-warnings 0",
+        fallbacks: ["npx --no eslint . --ext .js,.jsx,.ts,.tsx --format json --max-warnings 0"],
         parseOutput: parseEslint,
     },
     {
@@ -276,14 +263,14 @@ const STACK_CHECKERS: StackChecker[] = [
     {
         stack: "Java (Maven)",
         indicators: ["pom.xml"],
-        command: "mvn compile -q 2>&1 | tail -50",
+        command: "mvn compile -q",
         parseOutput: parseGeneric,
         timeout: 120_000,
     },
     {
         stack: "Kotlin/Java (Gradle)",
         indicators: ["build.gradle", "build.gradle.kts", "settings.gradle"],
-        command: "gradle check --quiet 2>&1 | tail -50",
+        command: "gradle check --quiet",
         parseOutput: parseGeneric,
         timeout: 120_000,
     },
@@ -292,16 +279,15 @@ const STACK_CHECKERS: StackChecker[] = [
 // ─── Stack detection ──────────────────────────────────────────────────────────
 
 async function executeCommand(command: string, cwd: string, timeout: number): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-    try {
-        const { stdout, stderr } = await execAsync(command, { cwd, timeout, maxBuffer: 5 * 1024 * 1024 });
-        return { stdout: stdout.trim(), stderr: stderr.trim(), exitCode: 0 };
-    } catch (err: any) {
-        return {
-            stdout: (err.stdout ?? "").trim(),
-            stderr: (err.stderr ?? err.message ?? "").trim(),
-            exitCode: typeof err.code === "number" ? err.code : 1,
-        };
-    }
+    return new Promise(resolve => {
+        exec(command, { cwd, timeout, env: commandEnvironment(), maxBuffer: 5 * 1024 * 1024 }, (error, stdout, stderr) => {
+            resolve({
+                stdout: (stdout ?? "").trim(),
+                stderr: (stderr || error?.message || "").trim(),
+                exitCode: !error ? 0 : typeof error.code === "number" ? error.code : 1,
+            });
+        });
+    });
 }
 
 function detectApplicableCheckers(projectPath: string): StackChecker[] {
@@ -321,9 +307,6 @@ function detectApplicableCheckers(projectPath: string): StackChecker[] {
             } catch { continue; }
         }
 
-        // Note: ESLint and TypeScript both run — they check complementary things.
-        // tsc = type correctness, ESLint = code quality / style rules (fix 7.2)
-
         applicable.push(checker);
     }
     return applicable;
@@ -338,12 +321,13 @@ export async function runDiagnostics(projectPath: string): Promise<CheckerResult
         // Fallback: nothing detected, return a single "no stack found" entry
         return [{
             checker: "none",
+            status: "not-applicable",
             stack: "Unknown",
             passed: true,
             errors: [],
             warnings: [],
             skipped: true,
-            skipReason: "No recognised stack indicators found (no tsconfig.json, Cargo.toml, go.mod, etc.)",
+            skipReason: "No recognised stack indicators found (no linter config, Cargo.toml, go.mod, etc.)",
             durationMs: 0,
         }];
     }
@@ -371,6 +355,7 @@ export async function runDiagnostics(projectPath: string): Promise<CheckerResult
                     passed: true,
                     errors: [], warnings: [],
                     skipped: true,
+                    status: "unavailable",
                     skipReason: `Tool not installed (tried: ${allCommands.join(", ")})`,
                     durationMs: Date.now() - start,
                 };
@@ -383,7 +368,8 @@ export async function runDiagnostics(projectPath: string): Promise<CheckerResult
             return {
                 checker: checker.command,
                 stack: checker.stack,
-                passed: errors.length === 0,
+                passed: lastResult.exitCode === 0 && errors.length === 0,
+                status: lastResult.exitCode !== 0 && errors.length === 0 ? "error" : errors.length ? "failed" : "passed",
                 errors,
                 warnings,
                 skipped: false,
@@ -392,6 +378,10 @@ export async function runDiagnostics(projectPath: string): Promise<CheckerResult
         })
     );
 
+    if (sessionInteraction()) for (const result of results) event("legacy-check", {
+        stack: result.stack, status: result.status ?? "unavailable",
+        errors: result.errors.length, warnings: result.warnings.length,
+    });
     return results;
 }
 
@@ -403,6 +393,10 @@ export function formatDiagnosticsForContext(results: CheckerResult[]): string {
     for (const r of results) {
         if (r.skipped) {
             lines.push(`${r.stack.toUpperCase()} CHECK: skipped — ${r.skipReason}`);
+            continue;
+        }
+        if (r.status === "error" && r.skipReason) {
+            lines.push(`${r.stack.toUpperCase()} CHECK: ERROR — ${r.skipReason}`);
             continue;
         }
         if (r.passed && r.warnings.length === 0) {

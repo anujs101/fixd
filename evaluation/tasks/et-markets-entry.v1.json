@@ -1,0 +1,113 @@
+{
+  "id": "et-markets-entry",
+  "version": 1,
+  "source": {
+    "kind": "git",
+    "locationEnv": "FIXD_EVAL_ET_MARKETS",
+    "cleanRevision": "b8cb535a1ac72e6fe2b7bcbe53b0fcf2dbe24e31",
+    "brokenRevision": "b8cb535a1ac72e6fe2b7bcbe53b0fcf2dbe24e31",
+    "projectDir": "web",
+    "dependencyDirs": [
+      "web"
+    ],
+    "support": [],
+    "substitutions": [
+      {
+        "file": "index.html",
+        "search": "src=\"/src/main.tsx\"",
+        "replacement": "src=\"/src/bootstrap.tsx\""
+      }
+    ],
+    "dependencyVersions": [
+      {
+        "directory": "web",
+        "package": "vite",
+        "version": "8.0.3"
+      },
+      {
+        "directory": "web",
+        "package": "typescript",
+        "version": "5.9.3"
+      },
+      {
+        "directory": "web",
+        "package": "eslint",
+        "version": "9.39.4"
+      }
+    ]
+  },
+  "fault": "Seeded stale HTML entry on the original ET Markets revision.",
+  "groundTruth": "Point the production entry at an existing valid source.",
+  "diagnostics": [
+    {
+      "id": "vite-build",
+      "executable": "node",
+      "args": [
+        "--input-type=module",
+        "-e",
+        "import { build } from \"vite\"; await build({build:{write:false}});"
+      ],
+      "timeoutMs": 20000
+    }
+  ],
+  "checks": [
+    {
+      "id": "vite-build",
+      "executable": "node",
+      "args": [
+        "--input-type=module",
+        "-e",
+        "import { build } from \"vite\"; await build({build:{write:false}});"
+      ],
+      "timeoutMs": 20000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "Failed to resolve /src/bootstrap.tsx"
+    },
+    {
+      "id": "typecheck",
+      "executable": "node",
+      "args": [
+        "node_modules/typescript/bin/tsc",
+        "--build",
+        "--noEmit",
+        "--pretty",
+        "false",
+        "--force"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "invariant",
+      "broken": "pass"
+    }
+  ],
+  "evidence": [
+    "Failed to resolve /src/bootstrap.tsx"
+  ],
+  "allowed": [
+    "index.html"
+  ],
+  "protected": [
+    "package.json",
+    "package-lock.json",
+    "tsconfig.json",
+    "src/main.tsx"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": false
+  },
+  "model": {
+    "fixtureResponse": "<<<EDIT: index.html>>>\n<<<SEARCH>>>\nsrc=\"/src/bootstrap.tsx\"\n<<<REPLACE>>>\nsrc=\"/src/main.tsx\"\n<<<END>>>",
+    "route": "doctor-config",
+    "maxOutput": 4096
+  },
+  "budgets": {
+    "requests": 6,
+    "inputBytes": 150000,
+    "outputTokens": 24576,
+    "toolCalls": 20,
+    "repairs": 3,
+    "timeoutMs": 30000
+  }
+}

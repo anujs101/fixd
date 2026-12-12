@@ -13,7 +13,11 @@
   },
   "include": [
     "cli/**/*",
-    "src/**/*"
+    "src/**/*",
+    "automation/**/*",
+    "checkers/**/*",
+    "evaluation/live*.ts",
+    "evaluation/replay/**/*.ts"
   ],
   "exclude": [
     "node_modules",

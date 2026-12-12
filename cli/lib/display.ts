@@ -1,3 +1,4 @@
+import { sessionInteraction } from "./session-interaction.js";
 import chalk from "chalk";
 import ora, { type Ora } from "ora";
 import readline from "readline";
@@ -64,7 +65,7 @@ process.once("SIGINT", () => {
 export function printHeader(command: string) {
     console.log();
     console.log(`  ${BRAND} ${ARROW} ${C.cyan(command)}`);
-    console.log(`  ${chalk.dim("dev environment agent · openrouter + groq")}`);
+    console.log(`  ${chalk.dim("dev environment agent · endpoints via fixd config")}`);
     console.log(`  ${SEP}`);
     console.log();
 }
@@ -296,7 +297,7 @@ export function agentSays(raw: string) {
 
     for (const block of blocks) {
         switch (block.tag) {
-            case "thought": renderThoughtBlock(block.content); break;
+            case "thought": break;
             case "text":    renderTextBlock(block.content);    break;
             case "prompt":  renderPromptBlock(block.content);  break;
             case "source":  renderSourceBlock(block.content);  break;
@@ -440,14 +441,18 @@ export function printCommandResult(result: { command: string; stdout: string; st
 
 // ─── Prompt ───────────────────────────────────────────────────────────────────
 
-const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-});
+let rl: readline.Interface | undefined;
+
+function inputInterface(): readline.Interface {
+    if (!rl) rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    return rl;
+}
 
 export function prompt(question: string): Promise<string> {
+    const interaction = sessionInteraction();
+    if (interaction) return interaction.prompt(question);
     return new Promise((resolve) => {
-        rl.question(
+        inputInterface().question(
             `\n  ${C.cyan("?")} ${chalk.bold.white(question)} ${chalk.dim("› ")}`,
             (answer) => resolve(answer.trim())
         );
@@ -455,16 +460,31 @@ export function prompt(question: string): Promise<string> {
 }
 
 export function confirm(question: string): Promise<boolean> {
-    return new Promise((resolve) => {
-        rl.question(
-            `\n  ${C.cyan("?")} ${chalk.bold.white(question)} ${chalk.dim("(y/n) › ")}`,
-            (answer) => resolve(answer.trim().toLowerCase().startsWith("y"))
-        );
+    const interaction = sessionInteraction();
+    if (interaction) return interaction.confirm(question);
+    return new Promise((resolve, reject) => {
+        const input = inputInterface();
+        const declinedOnClose = () => resolve(false);
+        input.once("close", declinedOnClose);
+        try {
+            input.question(
+                `\n  ${C.cyan("?")} ${chalk.bold.white(question)} ${chalk.dim("(y/n) › ")}`,
+                answer => {
+                    input.off("close", declinedOnClose);
+                    resolve(/^(y|yes)$/i.test(answer.trim()));
+                }
+            );
+        } catch (error) {
+            input.off("close", declinedOnClose);
+            if ((error as NodeJS.ErrnoException).code === "ERR_USE_AFTER_CLOSE") resolve(false);
+            else reject(error);
+        }
     });
 }
 
 export function closePrompt() {
-    rl.close();
+    rl?.close();
+    rl = undefined;
 }
 
 // ─── Goodbye ──────────────────────────────────────────────────────────────────

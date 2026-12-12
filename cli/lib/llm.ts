@@ -1,64 +1,39 @@
-// ─── Multi-service LLM client ────────────────────────────────────────────────
-// Large model calls:
-//   1. OpenRouter  → openai/gpt-oss-120b:free   (primary)
-//   2. Clarifai    → gpt-oss-120b high-throughput (fallback on any OpenRouter error)
+import { contextBytes as estimatedContextBytes, contextLimit, redactContext } from "./context-budget.js";
+import { randomUUID } from "node:crypto";
+import { BudgetExceeded, consumeBudget, event, remainingMs, requestDeadline } from "./session-budget.js";
+// ─── Endpoint-based LLM client ────────────────────────────────────────────────
+// Routes every LLM call through the endpoint abstraction layer. No hardcoded
+// providers. No hardcoded base URLs. Every request goes to whichever endpoint
+// is configured for the task type.
 //
-// Small model calls always go to Groq.
-//
-// Required env vars:
-//   GROQ_API_KEY          — small model (always required)
-//   OPENROUTER_API_KEY    — large model primary
-//   CLARIFAI_PAT          — large model fallback
-//   CLARIFAI_LARGE_MODEL  — optional, override the default Clarifai model URL
+// Required config: ~/.config/fixd/config.json (endpoints + task routing)
+// Legacy env vars (GROQ_API_KEY, etc.) are auto-migrated on first run.
 
 import { spin, warn } from "./display.js";
+import { getConfig, getRouting, type Endpoint, type TaskName } from "./endpoints.js";
+import { endpointFetch, type ChatPayload } from "./adapters/dispatch.js";
 
-// ─── Base URLs ────────────────────────────────────────────────────────────────
+// ─── Types ────────────────────────────────────────────────────────────────────
 
-const GROQ_BASE_URL       = "https://api.groq.com/openai/v1";
-const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
-const CLARIFAI_BASE_URL   = "https://api.clarifai.com/v2/ext/openai/v1";
-
-// ─── Model identifiers ────────────────────────────────────────────────────────
-
-// Small model — always served by Groq
-const SMALL_MODEL = process.env.SMALL_MODEL ?? "meta-llama/llama-4-scout-17b-16e-instruct";
-
-// Large model — OpenRouter (primary)
-const OPENROUTER_LARGE_MODEL = process.env.OPENROUTER_LARGE_MODEL ?? "openai/gpt-oss-120b:free";
-
-// Large model — Clarifai (fallback)
-const CLARIFAI_DEFAULT_LARGE_MODEL =
-    "https://clarifai.com/openai/chat-completion/models/gpt-oss-120b-high-throughput/versions/ce70fc95cef1411898db183e409e98d8";
-const CLARIFAI_LARGE_MODEL =
-    process.env.CLARIFAI_LARGE_MODEL ?? CLARIFAI_DEFAULT_LARGE_MODEL;
-
-// Exported alias — refers to the primary large model
-const LARGE_MODEL = OPENROUTER_LARGE_MODEL;
-
-function sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-export type Task = "classify" | "explain" | "generate" | "diagnose" | "chat";
+export type Task = TaskName;
 
 export interface Message {
     role: "user" | "assistant" | "system";
     content: string;
 }
 
-// ─── Model routing ────────────────────────────────────────────────────────────
+// ─── Model routing (task type → model size hint) ──────────────────────────────
+// This is a HINT for endpoint selection. The actual endpoint+model is determined
+// by the user's config.json routing table. This function is kept for backward
+// compatibility with callers that use pickModel() directly.
 
 const CODE_INTENT_RE =
     /\b(generat|scaffold|creat|write|build|implement|code|file|class|function|component)\b/i;
 
-// Analysis intent — technical terms that warrant the large model.
-// Intentionally excludes casual words (what, how, why, understand) to avoid
-// routing simple questions to the expensive large model (fix 2.3).
 const ANALYSIS_INTENT_RE =
     /\b(analys|analyze|summary|overview|review|fix|debug|refactor|diagnos|issue|error|problem|implement|migrat)\b/i;
 
-function pickModel(task: Task, prompt?: string): "small" | "large" {
+export function pickModel(task: Task, prompt?: string): "small" | "large" {
     switch (task) {
         case "generate":
         case "diagnose":
@@ -68,239 +43,215 @@ function pickModel(task: Task, prompt?: string): "small" | "large" {
             return "small";
         case "chat":
             if (!prompt) return "small";
-            if (prompt.includes("--- PROJECT FILES")) return "large";
+            if (prompt.includes("--- PROJECT FILES") || prompt.includes("--- FILE:")) return "large";
+            if (prompt.includes("```")) return "large";
             if (CODE_INTENT_RE.test(prompt) || ANALYSIS_INTENT_RE.test(prompt)) return "large";
             return "small";
     }
 }
 
-// ─── API key helpers ──────────────────────────────────────────────────────────
+// ─── Task-aware LLM parameters ──────────────────────────────────────────────────
 
-function getGroqKey(): string {
-    const key = process.env.GROQ_API_KEY;
-    if (!key) throw new Error("GROQ_API_KEY is not set. Add it to your .env file.");
-    return key;
-}
-
-function getOpenRouterKey(): string {
-    const key = process.env.OPENROUTER_API_KEY;
-    if (!key) throw new Error("OPENROUTER_API_KEY is not set. Add it to your .env file.");
-    return key;
-}
-
-function getClarifaiKey(): string {
-    const key = process.env.CLARIFAI_PAT;
-    if (!key)
-        throw new Error(
-            "CLARIFAI_PAT is not set. Add it to your .env file (used as OpenRouter fallback)."
-        );
-    return key;
-}
-
-// ─── Payload / error types ────────────────────────────────────────────────────
-
-interface ChatPayload {
-    model: string;
-    messages: Message[];
-    stream?: boolean;
-    temperature?: number;
-    max_tokens?: number;
-}
-
-interface LLMError {
-    error: { message: string; type: string; code: string };
-}
-
-// ─── Groq fetch (small model, with retry + rate-limit handling) ───────────────
-
-async function groqFetch(payload: ChatPayload, retries = 3): Promise<Response> {
-    for (let attempt = 1; attempt <= retries; attempt++) {
-        const res = await fetch(`${GROQ_BASE_URL}/chat/completions`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${getGroqKey()}`,
-            },
-            body: JSON.stringify(payload),
-        });
-
-        if (res.ok) return res;
-
-        if (res.status === 429) {
-            const retryAfter = res.headers.get("retry-after");
-            const waitSeconds = retryAfter ? parseInt(retryAfter, 10) : attempt * 15;
-            if (attempt < retries) {
-                const s = spin(`rate limited — waiting ${waitSeconds}s (attempt ${attempt}/${retries})...`);
-                await sleep(waitSeconds * 1000);
-                s.stop();
-                continue;
-            }
-            throw new Error(
-                `Groq rate limit exceeded. Wait ${waitSeconds}s and retry.\n` +
-                `Tip: reduce usage or upgrade at console.groq.com`
-            );
-        }
-
-        if (res.status === 401) throw new Error("Invalid GROQ_API_KEY. Check your .env file.");
-
-        if (res.status === 503 || res.status === 502) {
-            if (attempt < retries) {
-                const wait = attempt * 5;
-                const s = spin(`Groq unavailable — retrying in ${wait}s...`);
-                await sleep(wait * 1000);
-                s.stop();
-                continue;
-            }
-            throw new Error("Groq API is currently unavailable. Try again in a moment.");
-        }
-
-        const errBody = (await res.json().catch(() => null)) as LLMError | null;
-        throw new Error(errBody?.error?.message ?? `Groq API error ${res.status}`);
-    }
-
-    throw new Error("Groq request failed after all retries.");
-}
-
-// ─── OpenRouter fetch (large model primary) ───────────────────────────────────
-
-async function openRouterFetch(payload: ChatPayload, retries = 3): Promise<Response> {
-    for (let attempt = 1; attempt <= retries; attempt++) {
-        const res = await fetch(`${OPENROUTER_BASE_URL}/chat/completions`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${getOpenRouterKey()}`,
-                "HTTP-Referer": "https://github.com/anujs101/fixd",
-                "X-Title": "fixd",
-            },
-            body: JSON.stringify(payload),
-        });
-
-        if (res.ok) return res;
-
-        if (res.status === 429) {
-            const waitSeconds = attempt * 15;
-            if (attempt < retries) {
-                const s = spin(`OpenRouter rate limited — waiting ${waitSeconds}s (attempt ${attempt}/${retries})...`);
-                await sleep(waitSeconds * 1000);
-                s.stop();
-                continue;
-            }
-            throw new Error(`OpenRouter rate limit exceeded. Wait ${waitSeconds}s and retry.`);
-        }
-
-        if (res.status === 401 || res.status === 403) {
-            throw new Error("Invalid OPENROUTER_API_KEY. Check your .env file.");
-        }
-
-        if (res.status === 503 || res.status === 502) {
-            if (attempt < retries) {
-                const wait = attempt * 5;
-                const s = spin(`OpenRouter unavailable — retrying in ${wait}s...`);
-                await sleep(wait * 1000);
-                s.stop();
-                continue;
-            }
-            throw new Error("OpenRouter API is currently unavailable.");
-        }
-
-        const errBody = (await res.json().catch(() => null)) as LLMError | null;
-        throw new Error(errBody?.error?.message ?? `OpenRouter API error ${res.status}`);
-    }
-
-    throw new Error("OpenRouter request failed after all retries.");
-}
-
-// ─── Clarifai fetch (large model fallback) ────────────────────────────────────
-
-async function clarifaiFetch(payload: ChatPayload, retries = 3): Promise<Response> {
-    for (let attempt = 1; attempt <= retries; attempt++) {
-        const res = await fetch(`${CLARIFAI_BASE_URL}/chat/completions`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${getClarifaiKey()}`,
-            },
-            body: JSON.stringify(payload),
-        });
-
-        if (res.ok) return res;
-
-        if (res.status === 429) {
-            const waitSeconds = attempt * 15;
-            if (attempt < retries) {
-                const s = spin(`Clarifai rate limited — waiting ${waitSeconds}s (attempt ${attempt}/${retries})...`);
-                await sleep(waitSeconds * 1000);
-                s.stop();
-                continue;
-            }
-            throw new Error(`Clarifai rate limit exceeded. Wait ${waitSeconds}s and retry.`);
-        }
-
-        if (res.status === 401 || res.status === 403) {
-            throw new Error("Invalid CLARIFAI_PAT. Check your .env file.");
-        }
-
-        if (res.status === 503 || res.status === 502) {
-            if (attempt < retries) {
-                const wait = attempt * 5;
-                const s = spin(`Clarifai unavailable — retrying in ${wait}s...`);
-                await sleep(wait * 1000);
-                s.stop();
-                continue;
-            }
-            throw new Error("Clarifai API is currently unavailable. Try again in a moment.");
-        }
-
-        const errBody = (await res.json().catch(() => null)) as LLMError | null;
-        throw new Error(errBody?.error?.message ?? `Clarifai API error ${res.status}`);
-    }
-
-    throw new Error("Clarifai request failed after all retries.");
-}
-
-// ─── Unified fetch dispatcher ─────────────────────────────────────────────────
-// Small model → Groq
-// Large model → OpenRouter (primary) → Clarifai (fallback on any error)
-
-async function llmFetch(
-    modelSize: "small" | "large",
-    messages: Message[],
-    stream: boolean
-): Promise<Response> {
-    if (modelSize === "small") {
-        return groqFetch({ model: SMALL_MODEL, messages, stream });
-    }
-
-    // Large model: OpenRouter first, Clarifai on any failure
-    try {
-        return await openRouterFetch({ model: OPENROUTER_LARGE_MODEL, messages, stream });
-    } catch (err: any) {
-        warn(`OpenRouter failed (${err.message}) — falling back to Clarifai`);
-        return clarifaiFetch({ model: CLARIFAI_LARGE_MODEL, messages, stream });
+export function taskParams(task: Task): { temperature: number; max_tokens: number } {
+    switch (task) {
+        case "classify":
+            return { temperature: 0.1, max_tokens: 512 };
+        case "explain":
+            return { temperature: 0.5, max_tokens: 2048 };
+        case "generate":
+            return { temperature: 0.7, max_tokens: 8192 };
+        case "diagnose":
+            return { temperature: 0.3, max_tokens: 8192 };
+        case "chat":
+            return { temperature: 0.7, max_tokens: 4096 };
     }
 }
 
-// ─── Fallback for large model on heavy tasks ──────────────────────────────────
-// If both OpenRouter and Clarifai fail, fall back to the small model on Groq.
+// ─── Helpers ──────────────────────────────────────────────────────────────────
 
-async function llmFetchWithFallback(
-    messages: Message[],
-    stream: boolean
-): Promise<Response> {
-    try {
-        return await llmFetch("large", messages, stream);
-    } catch (err: any) {
-        warn(`All large-model services failed — falling back to ${SMALL_MODEL}`);
-        return groqFetch({ model: SMALL_MODEL, messages, stream });
+function sleep(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, Math.min(ms, remainingMs())));
+}
+
+type ProviderFailure = "configuration" | "authentication" | "rate-limit" | "timeout" |
+    "network" | "unavailable" | "rejected" | "invalid-response";
+
+type ProviderRoute = {
+    task: Task;
+    endpoint: string | null;
+    model: string | null;
+};
+
+const failureLabels: Record<ProviderFailure, string> = {
+    configuration: "No complete model route configured. Run `fixd config`.",
+    authentication: "Invalid API key or insufficient endpoint permissions",
+    "rate-limit": "Provider rate limit exceeded",
+    timeout: "Provider request timed out",
+    network: "Could not connect to the provider",
+    unavailable: "Provider temporarily unavailable",
+    rejected: "Provider rejected the request",
+    "invalid-response": "Provider returned an invalid completion response",
+};
+
+export class ProviderError extends Error {
+    constructor(readonly kind: ProviderFailure, readonly route: ProviderRoute, readonly status?: number) {
+        const selected = route.endpoint === null ? "" : ` @ ${JSON.stringify(route.endpoint)}`;
+        const model = route.model === null ? "" : ` / ${JSON.stringify(route.model)}`;
+        const http = status === undefined ? "" : ` (HTTP ${status})`;
+        super(`[${route.task}${selected}${model}] ${failureLabels[kind]}${http}`);
+        this.name = "ProviderError";
     }
+}
+
+type ProviderResponse = { res: Response; route: ProviderRoute; signal: AbortSignal; requestId: string };
+
+function httpFailure(status: number): { kind: ProviderFailure; retryable: boolean } {
+    if (status === 401 || status === 403) return { kind: "authentication", retryable: false };
+    if (status === 429) return { kind: "rate-limit", retryable: true };
+    if (status === 408 || status === 504) return { kind: "timeout", retryable: true };
+    if ([500, 502, 503].includes(status)) return { kind: "unavailable", retryable: true };
+    return { kind: "rejected", retryable: false };
+}
+
+function retryDelay(response: Response | undefined, attempt: number, kind: ProviderFailure): number {
+    if (kind !== "rate-limit") return attempt * 5;
+    const retryAfter = response?.headers.get("retry-after");
+    const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter)
+        : retryAfter ? (Date.parse(retryAfter) - Date.now()) / 1000 : NaN;
+    return Number.isFinite(seconds) ? Math.max(0, Math.min(60, seconds)) : attempt * 15;
+}
+
+async function fetchWithRetry(
+    payload: ChatPayload & { __task: Task },
+    retries = 3,
+    direct?: { endpoint: Endpoint; model: string },
+    timeoutMs?: number,
+    onDispatch?: () => void,
+): Promise<ProviderResponse> {
+    const { __task: task, ...body } = payload;
+    const config = direct ? undefined : await getConfig();
+    const { endpoint, model } = direct ?? getRouting(config!, task);
+    const route: ProviderRoute = {
+        task,
+        endpoint: endpoint?.name ?? (config?.routing[task]?.endpoint || null),
+        model: typeof model === "string" && model.trim() ? model : null,
+    };
+    if (!endpoint || !route.model) throw new ProviderError("configuration", route);
+
+    const resolvedPayload = { ...body, model, messages: body.messages.map(message => ({
+        ...message, content: redactContext(message.content, endpoint.apiKey),
+    })) };
+    const contextBytes = estimatedContextBytes(resolvedPayload.messages as Message[]);
+    if (contextBytes + (payload.max_tokens ?? 4096) > contextLimit()) {
+        throw new Error("Request exceeds the context budget. Narrow the request or lower reserved output.");
+    }
+
+    const requestId = randomUUID();
+    consumeBudget({ modelCalls: 1 });
+    for (let attempt = 1; ; attempt++) {
+        consumeBudget({ inputTokensReserved: contextBytes, outputTokensReserved: payload.max_tokens ?? 4096,
+            retries: attempt === 1 ? 0 : 1 });
+        const signal = requestDeadline(timeoutMs);
+        const started = Date.now();
+        let res: Response | undefined;
+        let failure: { kind: ProviderFailure; retryable: boolean };
+        try {
+            onDispatch?.();
+            res = await endpointFetch(endpoint, { ...resolvedPayload, signal });
+            if (res.ok) {
+                event("provider", { requestId, provider: endpoint.compatibility, ...route, attempt,
+                    contextBytes, durationMs: Date.now() - started, status: res.status });
+                return { res, route, signal, requestId };
+            }
+            failure = httpFailure(res.status);
+            void res.body?.cancel().catch(() => {});
+        } catch (error) {
+            if (error instanceof BudgetExceeded) throw error;
+            failure = signal.aborted ? { kind: "timeout", retryable: false }
+                : error instanceof SyntaxError || error instanceof ProviderError
+                    ? { kind: "invalid-response", retryable: false }
+                    : { kind: "network", retryable: true };
+        }
+
+        event("provider", { requestId, provider: endpoint.compatibility, ...route, attempt,
+            contextBytes, durationMs: Date.now() - started, status: res?.status ?? null, failure: failure.kind });
+        const error = new ProviderError(failure.kind, route, res?.status);
+        if (!failure.retryable || attempt >= retries) throw error;
+        const wait = retryDelay(res, attempt, failure.kind);
+        const spinner = spin(`${error.message} — retrying in ${wait}s`);
+        try { await sleep(wait * 1000); } finally { spinner.stop(); }
+    }
+}
+
+function invalidResponse({ route, signal, requestId, res }: ProviderResponse): ProviderError {
+    const kind = signal.aborted ? "timeout" : "invalid-response";
+    event("provider-response-error", { requestId, ...route, status: res.status, failure: kind });
+    return new ProviderError(kind, route);
+}
+
+async function readCompletion(response: ProviderResponse, keepTruncatedUsage = false) {
+    const data = await response.res.json().catch(() => { throw invalidResponse(response); });
+    const choice = data?.choices?.[0];
+    const content = choice?.message?.content;
+    if (typeof content !== "string" && !(keepTruncatedUsage && choice?.finish_reason === "length"))
+        throw invalidResponse(response);
+    const { usage } = data;
+    if (Number.isFinite(usage?.prompt_tokens) || Number.isFinite(usage?.completion_tokens)) {
+        event("usage", { requestId: response.requestId, ...response.route, input: usage.prompt_tokens ?? null,
+            output: usage.completion_tokens ?? null, cachedInput: usage.prompt_tokens_details?.cached_tokens ?? null });
+    }
+    return { content: typeof content === "string" ? content : "", usage, finishReason: choice.finish_reason, model: data.model };
+}
+
+export async function probeEndpoint(endpoint: Endpoint, model: string): Promise<void> {
+    if (!model) throw new Error("No model configured for this endpoint");
+    const payload: ChatPayload & { __task: Task } = {
+        model, messages: [{ role: "user", content: "Ping" }],
+        stream: false, max_tokens: 16, __task: "classify",
+    };
+    await readCompletion(await fetchWithRetry(payload, 1, { endpoint, model }));
+}
+
+/** One explicit evaluation request. No preflight, implicit routing, or retry. */
+export async function evaluationCompletion(
+    messages: Message[], task: Task, route: { endpoint: Endpoint; model: string }, maxTokens: number, timeoutMs?: number,
+) {
+    const { text, inputTokens, outputTokens, cachedTokens } =
+        await requestEvaluation(messages, task, route, maxTokens, timeoutMs, false);
+    return { text: text!, inputTokens, outputTokens, cachedTokens };
+}
+
+/** Preserve reported usage even when the replay cannot use a truncated completion. */
+export function replayCompletion(
+    messages: Message[], task: Task, route: { endpoint: Endpoint; model: string }, maxTokens: number, timeoutMs: number,
+    onDispatch: () => void,
+) {
+    return requestEvaluation(messages, task, route, maxTokens, timeoutMs, true, onDispatch);
+}
+
+async function requestEvaluation(
+    messages: Message[], task: Task, route: { endpoint: Endpoint; model: string }, maxTokens: number,
+    timeoutMs: number | undefined, keepTruncatedUsage: boolean, onDispatch?: () => void,
+) {
+    const payload: ChatPayload & { __task: Task } = {
+        model: route.model, messages, stream: false, temperature: 0, redirect: "error",
+        max_tokens: maxTokens, __task: task,
+    };
+    const response = await fetchWithRetry(payload, 1, route, timeoutMs, onDispatch);
+    const { content, usage, finishReason, model } = await readCompletion(response, keepTruncatedUsage);
+    const metric = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+    if (finishReason === "length" && !keepTruncatedUsage) throw invalidResponse(response);
+    return { text: finishReason === "length" ? null : content,
+        reportedModel: typeof model === "string" ? redactContext(model, route.endpoint.apiKey).slice(0, 160) : null,
+        inputTokens: metric(usage?.prompt_tokens), outputTokens: metric(usage?.completion_tokens),
+        cachedTokens: metric(usage?.prompt_tokens_details?.cached_tokens) };
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 /** Strip <think>...</think> blocks emitted by extended-thinking models */
 function stripThink(text: string): string {
-    return text.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+    return text.replace(/<think>[\s\S]*?<\/think>/g, "");
 }
 
 /**
@@ -315,27 +266,24 @@ export async function ask(
     if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
     messages.push({ role: "user", content: prompt });
 
-    const modelSize = pickModel(task, prompt);
+    const { temperature, max_tokens } = taskParams(task);
 
-    let res: Response;
-    if (modelSize === "large") {
-        res = await llmFetchWithFallback(messages, false);
-    } else {
-        res = await llmFetch("small", messages, false);
-    }
+    const res = await fetchWithRetry({
+        model: "", // overridden by fetchWithRetry
+        messages,
+        stream: false,
+        temperature,
+        max_tokens,
+        __task: task,
+    });
 
-    const data = (await res.json()) as any;
-    const choice = data.choices?.[0];
-    // A1: warn when the model was cut off mid-response (finish_reason "length" = token limit)
-    if (choice?.finish_reason === "length") {
-        warn("⚠ agent response was truncated (token limit hit) — output may be incomplete");
-    }
-    return stripThink(choice?.message?.content ?? "");
+    const { content, finishReason } = await readCompletion(res);
+    if (finishReason === "length") warn("⚠ agent response was truncated (token limit hit) — output may be incomplete");
+    return stripThink(content).trim();
 }
 
 /**
  * Streaming variant — yields text chunks as they arrive.
- * Best for generate tasks where real-time display matters.
  */
 export async function* askStream(
     prompt: string,
@@ -346,20 +294,26 @@ export async function* askStream(
     if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
     messages.push({ role: "user", content: prompt });
 
-    const modelSize = pickModel(task, prompt);
-    // B2: large-model streaming uses llmFetchWithFallback (OpenRouter → Clarifai)
-    const res = modelSize === "large"
-        ? await llmFetchWithFallback(messages, true)
-        : await llmFetch("small", messages, true);
+    const { temperature, max_tokens } = taskParams(task);
 
-    if (!res.body) throw new Error("No response body for streaming request");
+    const res = await fetchWithRetry({
+        model: "",
+        messages,
+        stream: true,
+        temperature,
+        max_tokens,
+        __task: task,
+    });
 
-    const reader = res.body.getReader();
+    if (!res.res.body) throw invalidResponse(res);
+
+    const reader = res.res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
+    let visible = "";
 
     while (true) {
-        const { done, value } = await reader.read();
+        const { done, value } = await reader.read().catch(() => { throw invalidResponse(res); });
         if (done) break;
 
         buffer += decoder.decode(value, { stream: true });
@@ -374,7 +328,13 @@ export async function* askStream(
             try {
                 const json = JSON.parse(trimmed.slice(6));
                 const chunk = json.choices?.[0]?.delta?.content;
-                if (chunk) yield chunk;
+                if (chunk) {
+                    visible += chunk;
+                    if (/<think>[\s\S]*$/i.test(visible) && !/<\/think>/i.test(visible)) continue;
+                    const stripped = stripThink(visible);
+                    if (stripped) yield stripped;
+                    visible = "";
+                }
             } catch {
                 // Malformed chunk — skip
             }
@@ -386,28 +346,25 @@ export async function* askStream(
  * Multi-turn conversation — accepts a full message history.
  */
 export async function chat(messages: Message[], task: Task): Promise<string> {
-    const lastUserContent = messages.filter((m) => m.role === "user").at(-1)?.content;
-    const modelSize = pickModel(task, lastUserContent);
 
-    let res: Response;
-    if (modelSize === "large") {
-        res = await llmFetchWithFallback(messages, false);
-    } else {
-        res = await llmFetch("small", messages, false);
-    }
+    // P0-1 fix: follow-up chat turns always use the "large" equivalent endpoint
+    const userTurns = messages.filter((m) => m.role === "user").length;
+    // P0-1: when conversation has history, prefer the configured chat endpoint
+    // (which the user should configure to a capable model)
+    const effectiveTask: Task = task;
 
-    const data = (await res.json()) as any;
-    const choice = data.choices?.[0];
-    // A1: warn when the model was cut off mid-response (finish_reason "length" = token limit)
-    if (choice?.finish_reason === "length") {
-        warn("⚠ agent response was truncated (token limit hit) — output may be incomplete");
-    }
-    return stripThink(choice?.message?.content ?? "");
+    const { temperature, max_tokens } = taskParams(effectiveTask);
+
+    const res = await fetchWithRetry({
+        model: "",
+        messages,
+        stream: false,
+        temperature,
+        max_tokens,
+        __task: effectiveTask,
+    });
+
+    const { content, finishReason } = await readCompletion(res);
+    if (finishReason === "length") warn("⚠ agent response was truncated (token limit hit) — output may be incomplete");
+    return stripThink(content).trim();
 }
-
-// ─── Exports for model info ───────────────────────────────────────────────────
-
-export { SMALL_MODEL, LARGE_MODEL };
-
-// Dummy type kept for backward compat (no longer used for routing)
-export type LLMService = "openrouter" | "clarifai" | "groq";

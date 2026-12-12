@@ -1,0 +1,91 @@
+{
+  "approvedPlan": {
+    "revision": "3ee4df90a599f7727870807a776fb10a4ca8c593",
+    "image": "sha256:406883c32f5906af0fd43ff72e407857dd04c8f61db18fc5c303a8b5389f9076",
+    "approval": "0516d8f08288795464568ec5de44c57ce92744d9cde8a735e53158b8249bc165"
+  },
+  "plannedTrials": 5,
+  "attemptedTrials": 2,
+  "successes": 0,
+  "successRate": 0.0,
+  "registeredHypothesisPassed": false,
+  "stop": {
+    "task": "missing-dependency",
+    "reason": "worker deadline"
+  },
+  "tasks": [
+    {
+      "task": "typescript-config",
+      "version": 1,
+      "liveOutcome": "NO_CHANGE",
+      "mockedOutcome": "SUCCESS",
+      "liveTrialDurationMs": 25287
+    },
+    {
+      "task": "missing-dependency",
+      "version": 1,
+      "liveOutcome": "INCONCLUSIVE",
+      "mockedOutcome": "INCONCLUSIVE",
+      "liveTrialDurationMs": 30656
+    },
+    {
+      "task": "multiple-errors",
+      "version": 1,
+      "liveOutcome": "UNRUN",
+      "mockedOutcome": "PARTIAL_SUCCESS",
+      "liveTrialDurationMs": null
+    },
+    {
+      "task": "semantic-only",
+      "version": 1,
+      "liveOutcome": "UNRUN",
+      "mockedOutcome": "SUCCESS",
+      "liveTrialDurationMs": null
+    },
+    {
+      "task": "traceops-followup",
+      "version": 1,
+      "liveOutcome": "UNRUN",
+      "mockedOutcome": "SUCCESS",
+      "liveTrialDurationMs": null
+    }
+  ],
+  "modelUsage": {
+    "deepseek-v4-pro": {
+      "dispatched": 4,
+      "returnedWithUsage": 3,
+      "requestsWithUnknownUsage": 1,
+      "observedTokens": {
+        "inputTokens": 5430,
+        "outputTokens": 3400,
+        "cachedTokens": 1152
+      },
+      "totalActualTokens": null
+    },
+    "deepseek-flash": {
+      "dispatched": 0,
+      "returnedWithUsage": 0,
+      "requestsWithUnknownUsage": 0,
+      "observedTokens": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cachedTokens": 0
+      },
+      "totalActualTokens": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cachedTokens": 0
+      }
+    }
+  },
+  "serializedPromptBytes": 27769,
+  "reservedOutputTokens": 16384,
+  "providerRetries": 0,
+  "trialReruns": 0,
+  "observedToolActions": 2,
+  "totalToolActions": null,
+  "observedRepairAttempts": 1,
+  "totalRepairAttempts": null,
+  "trialDurationSumMs": 55943,
+  "approximateCommandElapsedSeconds": 116
+}
