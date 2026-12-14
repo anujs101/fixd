@@ -127,6 +127,7 @@ test("repair offers guarded rollback for an independently observed regression", 
 test("doctor runs the real TypeScript compiler once before repair and once after", async () => {
     const binDir = path.join(root, "node_modules", ".bin");
     await mkdir(binDir, { recursive: true });
+    await writeFile(path.join(root, "package.json"), '{"name":"compiler-fixture","private":true}');
     await writeFile(path.join(root, "tsconfig.json"), '{"compilerOptions":{"strict":true,"pretty":true,"types":[]},"files":["sample.ts"]}');
     const original = 'const value: "after" = "before";\n';
     const repaired = 'const value: "after" = "after";\n';

@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+import { confirm } from "../../cli/lib/display.js";
 import { loadJournal, saveJournal } from "../../cli/lib/file-journal.js";
 import { symlinkSync } from "node:fs";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, existsSync } from "node:fs";
@@ -17,7 +19,7 @@ vi.mock("../../cli/lib/display.js", () => ({
   bye: vi.fn(),
 }));
 
-import { applyPatch, parsePatchOperations, proposeAndApply, resetBackupSession, clearNormalizedPatchHistory } from "../../cli/lib/patcher.js";
+import { applyPatchSet, patchRepairObservation, applyPatch, parsePatchOperations, proposeAndApply, resetBackupSession, clearNormalizedPatchHistory } from "../../cli/lib/patcher.js";
 import { runUndo } from "../../cli/undo.js";
 
 describe("parsePatchOperations", () => {
@@ -339,5 +341,75 @@ describe("proposeAndApply and applyPatch", () => {
     );
     expect(deleteResult.applied).toBe(true);
     expect(existsSync(join(tmpDir, "session-file.ts"))).toBe(false);
+  });
+});
+
+describe("failure-path transaction observations", () => {
+  let root: string;
+  beforeEach(() => { root = makeTmpDir(); });
+  afterEach(() => { vi.restoreAllMocks(); cleanupDir(root); });
+
+  test("a broken marker cannot absorb a later valid operation", async () => {
+    const text = "<<<WRITE: one.ts>>>\nfirst\n<<<WRITE: two.ts>>>\nsecond\n<<<END>>>";
+    expect(parsePatchOperations(text).parseErrors.length).toBeGreaterThan(0);
+    expect(parsePatchOperations(text.replaceAll("\n", " ")).parseErrors.length).toBeGreaterThan(0);
+    const result = await proposeAndApply(text, root, { mode: "approve-set" });
+    expect(result[0].reason).toBe("malformed-patch");
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  test("approval becomes stale when same-length file bytes change during confirmation", async () => {
+    writeFileSync(join(root, "file.ts"), "old");
+    vi.mocked(confirm).mockImplementationOnce(async () => {
+      writeFileSync(join(root, "file.ts"), "usr");
+      return true;
+    });
+    const [result] = await applyPatchSet([{ op: "edit", path: "file.ts", search: "old", replace: "new" }],
+      root, { mode: "approve-set" });
+    expect(result.reason).toBe("stale-state");
+    expect(readFileSync(join(root, "file.ts"), "utf8")).toBe("usr");
+    expect(await loadJournal(root)).toBeNull();
+  });
+
+  test("corrective context identifies the particular failed file in a batch", async () => {
+    writeFileSync(join(root, "first.ts"), "alpha");
+    writeFileSync(join(root, "second.ts"), "beta");
+    const result = await applyPatchSet([{ op: "edit", path: "first.ts", search: "alpha", replace: "updated" },
+      { op: "edit", path: "second.ts", search: "absent", replace: "updated" }], root, { mode: "approve-set" });
+    expect(patchRepairObservation(result, root)).toContain("second.ts");
+    expect(patchRepairObservation(result, root)).toContain("beta");
+    expect(readFileSync(join(root, "first.ts"), "utf8")).toBe("alpha");
+  });
+
+  test("rollback reports a conflict and preserves intervening user bytes", async () => {
+    const first = join(root, "first.ts");
+    const second = join(root, "second.ts");
+    writeFileSync(first, "alpha");
+    writeFileSync(second, "beta");
+    const rename = fs.rename.bind(fs);
+    vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (String(to).endsWith("/second.ts")) {
+        writeFileSync(first, "user content");
+        throw Object.assign(new Error("synthetic write failure"), { code: "EACCES" });
+      }
+      await rename(from, to);
+    });
+    const result = await applyPatchSet([{ op: "edit", path: "first.ts", search: "alpha", replace: "updated" },
+      { op: "edit", path: "second.ts", search: "beta", replace: "second update" }], root, { mode: "approve-set" });
+    expect(result.map(item => item.reason)).toEqual(["rollback-failure", "rollback-failure"]);
+    expect(readFileSync(first, "utf8")).toBe("user content");
+    expect(readFileSync(second, "utf8")).toBe("beta");
+    expect((await loadJournal(root))?.status).toBe("applying");
+    expect(patchRepairObservation(result, root)).toBeUndefined();
+  });
+
+  test("whitespace-compatible edits do not rewrite surrounding CRLF, tabs, or trailing spaces", async () => {
+    const file = join(root, "file.ts");
+    writeFileSync(file, "before \r\n\tconst a = 1;  \r\n\tconst b = 2; \r\nafter \r\n");
+    const [result] = await applyPatchSet([{ op: "edit", path: "file.ts",
+      search: "const a = 1;\n    const b = 2;", replace: "const a = 3;\r\n\tconst b = 4;" }], root, { mode: "approve-set" });
+    expect(result.applied).toBe(true);
+    expect(vi.mocked(confirm)).toHaveBeenCalled();
+    expect(readFileSync(file, "utf8")).toBe("before \r\n\tconst a = 3;\r\n\tconst b = 4; \r\nafter \r\n");
   });
 });

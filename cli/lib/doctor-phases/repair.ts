@@ -20,7 +20,7 @@ import { discoverStack } from "../discovery.js";
 import { filterByStack } from "../checker-loader.js";
 import { buildIssueGraph, formatGraphForPrompt } from "../issue-graph.js";
 import { sendMessage, setActiveProject } from "../agent.js";
-import { proposeAndApply } from "../patcher.js";
+import { patchRepairObservation, proposeAndApply } from "../patcher.js";
 import { scanProject } from "../../../src/actions/scanFiles.js";
 import { updateFromScan, type ProjectMemory } from "../memory.js";
 import type { CheckerPlugin, CheckerResult } from "../checker-types.js";
@@ -48,6 +48,7 @@ export async function runRepairLoop(
   let beforeRepair: CheckRun[] | undefined;
   let patchedFiles: string[] = [];
   let reviewedTransaction: string | undefined;
+  let correction: string | undefined;
 
   for (let iter = 1; iter <= MAX_ITERATIONS; iter++) {
     const stop = sessionStopReason();
@@ -157,6 +158,7 @@ export async function runRepairLoop(
         freshReport,
         ...checks.flatMap(check => check.diagnostics.map(d => `[${d.source}/${d.checker}] ${d.message}`)),
         semanticOutput,
+        correction,
       ].filter(Boolean).join("\n");
 
       const { resetSession } = await import("../agent.js");
@@ -170,7 +172,7 @@ export async function runRepairLoop(
       if (!responses) return;
       for (const msg of responses) {
         const clean = (msg.text ?? "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
-        if (!clean.includes("<<<WRITE:") && !clean.includes("<<<EDIT:")) continue;
+        if (!/<<<(?:WRITE|EDIT)\b/.test(clean)) continue;
 
         const errorIds = checks.flatMap(check => check.diagnostics.map(diagnostic => diagnostic.id)).sort();
         const signature = createHash("sha256").update(JSON.stringify([clean, errorIds, fileContents])).digest("hex");
@@ -184,8 +186,11 @@ export async function runRepairLoop(
         const results = await proposeAndApply(clean, projectPath, { mode: "approve-set" });
         if (!results.some(result => result.applied)) {
           for (const result of results) warn(`Repair did not apply ${result.path}: ${result.error}`);
-          return;
+          correction = correction ? undefined : patchRepairObservation(results, projectPath);
+          if (!correction) return;
+          break;
         }
+        correction = undefined;
         beforeRepair = checks;
         patchedFiles = results.filter(result => result.applied).map(result => result.path);
         reviewedTransaction = (await loadJournal(projectPath).catch(() => null))?.id;
