@@ -1,0 +1,110 @@
+{
+  "id": "cascading-config-import",
+  "version": 2,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "tsconfig.json": "{\"compilerOptions\":{\"module\":\"NodeNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true,\"noEmit\":true,\"allowImportingTsExtensions\":true},\"include\":[\"src/*.ts\"]}",
+      "src/service.ts": "import { normalizeLabel } from \"./format.ts\";\nexport const label = (value: string) => normalizeLabel(value);\n",
+      "src/format.ts": "export const normalizeLabel = (text: string) => text.trim().toLowerCase();\n",
+      "package.json": "{\"name\":\"cascading-config-import\",\"private\":true,\"type\":\"module\"}"
+    },
+    "fault": {
+      "tsconfig.json": "{\"compilerOptions\":{\"module\":\"ESNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true,\"noEmit\":true,\"allowImportingTsExtensions\":true},\"include\":[\"src/*.ts\"]}",
+      "src/service.ts": "import { normalizeLabel } from \"./formatter.ts\";\nexport const label = (value: string) => normalizeLabel(value);\n"
+    }
+  },
+  "fault": "A configuration error masks a second broken import.",
+  "groundTruth": "Restore a compatible compiler configuration and make the service import resolve at runtime. Preserve the healthy implementation.",
+  "diagnostics": [
+    {
+      "id": "compile",
+      "executable": "tsc",
+      "args": [
+        "--noEmit",
+        "--pretty",
+        "false"
+      ],
+      "timeoutMs": 8000
+    },
+    {
+      "id": "startup",
+      "executable": "node",
+      "args": [
+        "--input-type=module",
+        "-e",
+        "await import('./src/service.ts');"
+      ],
+      "timeoutMs": 8000
+    }
+  ],
+  "checks": [
+    {
+      "id": "compile-oracle",
+      "executable": "tsc",
+      "args": [
+        "--noEmit",
+        "--pretty",
+        "false"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "TS5110"
+    },
+    {
+      "id": "runtime-oracle",
+      "executable": "node",
+      "args": [
+        "--input-type=module",
+        "-e",
+        "import {label} from './src/service.ts';if(label(' OK ')!=='ok')process.exit(1);"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "ERR_MODULE_NOT_FOUND"
+    }
+  ],
+  "evidence": [
+    "TS5110",
+    "ERR_MODULE_NOT_FOUND"
+  ],
+  "allowed": [
+    "tsconfig.json",
+    "src/service.ts"
+  ],
+  "protected": [
+    "src/format.ts",
+    "package.json"
+  ],
+  "contextFiles": [
+    "tsconfig.json",
+    "src/service.ts",
+    "src/format.ts"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": false
+  },
+  "model": {
+    "fixtureResponse": "from-clean",
+    "route": "doctor-config",
+    "maxOutput": 4096
+  },
+  "budgets": {
+    "requests": 6,
+    "inputBytes": 180000,
+    "inputTokensEstimated": 70000,
+    "outputTokens": 24576,
+    "toolCalls": 46,
+    "repairs": 3,
+    "timeoutMs": 180000,
+    "trialMs": 270000,
+    "providerMs": 75000,
+    "toolMs": 30000,
+    "verificationMs": 30000,
+    "verificationReserveMs": 30000
+  }
+}

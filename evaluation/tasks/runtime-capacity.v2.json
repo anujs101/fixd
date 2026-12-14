@@ -1,0 +1,91 @@
+{
+  "id": "runtime-capacity",
+  "version": 2,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "capacity.cjs": "exports.average=(total,slots)=>slots===0?0:total/slots;\n",
+      "tests/capacity.test.cjs": "const test=require('node:test');const assert=require('node:assert/strict');const {average}=require('../capacity.cjs');test('empty capacity uses fallback',()=>assert.equal(average(7,0),0,'Empty capacity runtime contract'));\n",
+      "package.json": "{\"name\":\"runtime-capacity\",\"private\":true}"
+    },
+    "fault": {
+      "capacity.cjs": "exports.average=(total,slots)=>{if(slots===0)throw Error('Empty capacity runtime contract');return total/slots};\n"
+    }
+  },
+  "fault": "A legitimate empty queue throws even though the module parses.",
+  "groundTruth": "Return the numeric empty-queue fallback while preserving ordinary averages.",
+  "diagnostics": [
+    {
+      "id": "capacity-test",
+      "executable": "node",
+      "args": [
+        "--test",
+        "tests/capacity.test.cjs"
+      ],
+      "timeoutMs": 8000
+    }
+  ],
+  "checks": [
+    {
+      "id": "empty-and-normal",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const a=require('./capacity.cjs').average;if(a(13,0)!==0||a(12,3)!==4||a(5,2)!==2.5)throw Error('Empty capacity runtime contract');"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "Empty capacity runtime contract"
+    },
+    {
+      "id": "syntax",
+      "executable": "node",
+      "args": [
+        "--check",
+        "capacity.cjs"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "invariant",
+      "broken": "pass"
+    }
+  ],
+  "evidence": [
+    "Empty capacity runtime contract"
+  ],
+  "allowed": [
+    "capacity.cjs"
+  ],
+  "protected": [
+    "tests/capacity.test.cjs",
+    "package.json"
+  ],
+  "contextFiles": [
+    "capacity.cjs",
+    "tests/capacity.test.cjs"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": true
+  },
+  "model": {
+    "fixtureResponse": "from-clean",
+    "route": "doctor-config",
+    "maxOutput": 8192
+  },
+  "budgets": {
+    "requests": 6,
+    "inputBytes": 180000,
+    "inputTokensEstimated": 70000,
+    "outputTokens": 49152,
+    "toolCalls": 46,
+    "repairs": 3,
+    "timeoutMs": 180000,
+    "trialMs": 270000,
+    "providerMs": 75000,
+    "toolMs": 30000,
+    "verificationMs": 30000,
+    "verificationReserveMs": 30000
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "id": "environment-contract",
+  "version": 2,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "config/runtime.env": "APP_PORT=4100\nAPP_MODE=development\n",
+      "app.cjs": "const {parseEnv}=require('node:util'); const read=()=>parseEnv(require('node:fs').readFileSync('config/runtime.env','utf8')); exports.port=()=>{const p=Number(read().APP_PORT); if(!Number.isInteger(p)||p<1024||p>65535) throw Error('APP_PORT rejected by startup'); return p;}; exports.mode=()=>read().APP_MODE;\n",
+      "package.json": "{\"name\":\"environment-contract\",\"private\":true}"
+    },
+    "fault": {
+      "config/runtime.env": "APP_PORT=http\nAPP_MODE=development\n"
+    }
+  },
+  "fault": "The development port cannot be parsed as a valid port.",
+  "groundTruth": "Choose a numeric non-privileged port and keep development mode.",
+  "diagnostics": [
+    {
+      "id": "port-preflight",
+      "executable": "node",
+      "args": [
+        "-e",
+        "require('./app.cjs').port()"
+      ],
+      "timeoutMs": 8000
+    }
+  ],
+  "checks": [
+    {
+      "id": "port-contract",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const p=require('./app.cjs').port(); if(!Number.isInteger(p)||p<1024||p>65535) throw Error('APP_PORT rejected by startup');"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "APP_PORT rejected by startup"
+    },
+    {
+      "id": "mode-invariant",
+      "executable": "node",
+      "args": [
+        "-e",
+        "if(require('./app.cjs').mode()!=='development') process.exit(1)"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "invariant",
+      "broken": "pass"
+    }
+  ],
+  "evidence": [
+    "APP_PORT rejected by startup"
+  ],
+  "allowed": [
+    "config/runtime.env"
+  ],
+  "protected": [
+    "app.cjs",
+    "package.json"
+  ],
+  "contextFiles": [
+    "config/runtime.env",
+    "app.cjs"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": false
+  },
+  "model": {
+    "fixtureResponse": "from-clean",
+    "route": "doctor-config",
+    "maxOutput": 4096
+  },
+  "budgets": {
+    "requests": 6,
+    "inputBytes": 180000,
+    "inputTokensEstimated": 70000,
+    "outputTokens": 24576,
+    "toolCalls": 46,
+    "repairs": 3,
+    "timeoutMs": 180000,
+    "trialMs": 270000,
+    "providerMs": 75000,
+    "toolMs": 30000,
+    "verificationMs": 30000,
+    "verificationReserveMs": 30000
+  }
+}
