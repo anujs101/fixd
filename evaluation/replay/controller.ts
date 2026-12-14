@@ -1,3 +1,4 @@
+import { observeContext, type ContextObservation } from "./stages.js";
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
@@ -20,7 +21,8 @@ export type Isolation = { image: string; runtime: string };
 export type Live = Isolation & { routes: Record<TaskName, { endpoint: Endpoint; model: string }> };
 export type RecordEvidence = (record: object) => void;
 export type ModelRecord = { task: string; requestHash: string; requestBytes: number; evidence: string[];
-    repairPrompt: boolean; proposals: number | null; repeatedProposal: boolean;
+    repairPrompt: boolean; proposals: number | null; repeatedProposal: boolean; malformedPatch: boolean | null;
+    context: ContextObservation[]; correctivePrompt: boolean;
     endpoint: string | null; provider: string | null; requestedModel: string | null; reportedModel: string | null;
     inputTokens: number | null; outputTokens: number | null; cachedTokens: number | null;
     durationMs: number; failure: string | null; dispatched: boolean; returned: boolean; retryCount: number | null };
@@ -246,6 +248,7 @@ export async function runWorker(task: Task, workspace: string, project: string, 
             const bytes = Buffer.byteLength(JSON.stringify(safe));
             const estimate = Math.ceil(bytes / 3) + 16 * messages.length;
             const repairPrompt = latestUser.includes("FRESH DIAGNOSTIC PASS");
+            const correctivePrompt = repairPrompt && latestUser.includes("Previous patch refused (");
             if (!Number.isSafeInteger(event.maxOutput) || event.maxOutput < 16) throw new Error("Invalid output reservation");
             const cap = Math.min(event.maxOutput, task.model.maxOutput, task.budgets.outputTokens - outputReserved);
             const remaining = task.budgets.timeoutMs - (performance.now() - started) - (task.budgets.verificationReserveMs ?? 0);
@@ -262,14 +265,16 @@ export async function runWorker(task: Task, workspace: string, project: string, 
             outputReserved += cap;
             const row: ModelRecord = { task: taskName, requestHash: digest(JSON.stringify(safe)), requestBytes: bytes,
                 evidence: task.evidence.filter(marker => latestUser.includes(marker)),
-                repairPrompt, proposals: null, repeatedProposal: false,
+                repairPrompt, correctivePrompt, proposals: null, repeatedProposal: false, malformedPatch: null,
+                context: observeContext(project, latestUser, task.contextFiles ?? [], route?.endpoint.apiKey),
                 endpoint: route?.endpoint.name ?? null, provider: route?.endpoint.compatibility ?? null,
                 requestedModel: route?.model ?? null, reportedModel: null,
                 inputTokens: null, outputTokens: null, cachedTokens: null,
                 durationMs: 0, failure: null, dispatched: false, returned: false, retryCount: routes ? 0 : null };
             model.push(row);
             const requestId = randomUUID();
-            persist({ kind: "request-reserved", requestId, requestNumber, task: taskName, inputBytes: bytes, inputTokensEstimated: estimate, outputTokens: cap });
+            persist({ kind: "request-reserved", requestId, requestNumber, task: taskName, inputBytes: bytes, inputTokensEstimated: estimate, outputTokens: cap,
+                diagnosticMarkers: row.evidence.length, context: row.context, correctivePrompt });
             const requestStart = performance.now();
             try {
                 const providerMs = Math.floor(Math.min(remaining, task.budgets.providerMs ?? Infinity));
@@ -292,6 +297,7 @@ export async function runWorker(task: Task, workspace: string, project: string, 
                 }
                 const parsed = parsePatchOperations(result.text);
                 row.proposals = parsed.operations.length;
+                row.malformedPatch = parsed.parseErrors.length > 0;
                 if (parsed.operations.length) {
                     const identity = digest(JSON.stringify(parsed.operations));
                     row.repeatedProposal = proposals.has(identity);
@@ -313,7 +319,8 @@ export async function runWorker(task: Task, workspace: string, project: string, 
             } finally {
                 row.durationMs = Math.round(performance.now() - requestStart);
                 persist({ kind: "request-finished", requestId, returned: row.returned, failure: row.failure,
-                    durationMs: row.durationMs, inputTokens: row.inputTokens, outputTokens: row.outputTokens, cachedTokens: row.cachedTokens });
+                    durationMs: row.durationMs, inputTokens: row.inputTokens, outputTokens: row.outputTokens, cachedTokens: row.cachedTokens,
+                    proposals: row.proposals, malformedPatch: row.malformedPatch });
             }
         }
     } catch {

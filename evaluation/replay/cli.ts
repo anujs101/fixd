@@ -88,7 +88,7 @@ async function main() {
         await exec("docker", ["image", "inspect", values.image], { timeout: 5000 })
             .catch(() => { throw new Error("Live replay blocked: approved local Docker image is unavailable"); });
         const { stdout: changes } = await exec("git", ["status", "--porcelain", "--untracked-files=all", "--",
-            "cli", "src", "automation", "checkers", "characters", "evaluation", "package.json", "package-lock.json", "tsconfig.cli.json"], git);
+            "cli", "src", "automation", "checkers", "characters", "evaluation", "package.json", "bun.lock", "package-lock.json", "tsconfig.cli.json"], git);
         if (changes.trim()) throw new Error("Live replay blocked: use a clean checkout of the reviewed harness revision");
         approvedPlan = { revision: plan.revision, image: values.image, approval };
         runtime = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "fixd-replay-engine-")));

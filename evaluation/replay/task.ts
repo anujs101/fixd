@@ -13,7 +13,7 @@ type Source =
 export type Task = {
     id: string; version: number; source: Source; fault: string; groundTruth: string;
     diagnostics: Command[]; checks: Check[]; evidence: string[];
-    allowed: string[]; protected: string[];
+    allowed: string[]; protected: string[]; contextFiles?: string[];
     execution: { approve: boolean; commands: "deny"; live: boolean };
     model: { fixtureResponse: string; route: "doctor-config"; maxOutput: number };
     budgets: { requests: number; inputBytes: number; outputTokens: number; toolCalls: number; repairs: number; timeoutMs: number; providerMs?: number; inputTokensEstimated?: number;
@@ -122,6 +122,8 @@ export function decodeTask(value: unknown): Task {
             ...(spec.failure === undefined ? {} : { failure: text(spec.failure, "failure marker", 240) }) } satisfies Check;
     });
     const allowed = list(raw.allowed, "allowed files", 24, file);
+    const contextFiles = raw.contextFiles === undefined ? undefined : list(raw.contextFiles, "context files", 8, file);
+    if (contextFiles && new Set(contextFiles).size !== contextFiles.length) throw new Error("Duplicate context files");
     const protectedFiles = list(raw.protected, "protected files", 32, file);
     const evidence = list(raw.evidence, "evidence markers", 12, value => text(value, "evidence marker", 240));
     if (!diagnostics.length || new Set(diagnostics.map(check => check.id)).size !== diagnostics.length ||
@@ -139,6 +141,7 @@ export function decodeTask(value: unknown): Task {
         id: text(raw.id, "task ID", 40, id), version,
         source: source(raw.source), fault: text(raw.fault, "fault description", 1000),
         groundTruth: text(raw.groundTruth, "hidden ground truth", 3000), diagnostics, checks, evidence, allowed, protected: protectedFiles,
+        ...(contextFiles === undefined ? {} : { contextFiles }),
         execution: { approve: execution.approve, commands: execution.commands, live: execution.live },
         model: { route: model.route, fixtureResponse: text(model.fixtureResponse, "mock response", 64_000),
             maxOutput: integer(model.maxOutput, "per-request output tokens", 16, 8192) },

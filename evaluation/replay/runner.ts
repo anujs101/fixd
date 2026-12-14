@@ -9,6 +9,7 @@ import { journalEvidence } from "../../cli/lib/file-journal.js";
 import { containerArgs, containerProject, provisionFixtureDependencies, runWorker, type Isolation, type Live } from "./controller.js";
 import { grade, requiredChecks, validateBaseline, type Observation } from "./grade.js";
 import { digest, modified, observeCheck, snapshot, stageSource } from "./workspace.js";
+import { summarizeStages } from "./stages.js";
 import type { Task } from "./task.js";
 
 export async function trial(task: Task, isolation?: Isolation | Live, baselineOnly = false, evidenceDirectory?: string, signal?: AbortSignal) {
@@ -91,12 +92,14 @@ export async function trial(task: Task, isolation?: Isolation | Live, baselineOn
         phase = "baseline verification";
         const manifest = path.join(candidate.project, ".fixd-checks.json");
         await fs.writeFile(manifest, JSON.stringify({ version: 1, checks: task.diagnostics }), { flag: "wx", mode: 0o600 });
+        const cleanInitial = await snapshot(cleanRoot);
         const initial = await snapshot(brokenRoot);
         const workspaceFile = (relative: string) => path.join(path.relative(brokenRoot, candidate.project), relative);
         if (!task.protected.every(file => initial.has(workspaceFile(file)))) throw new Error("Missing protected fixture file");
         await verify(cleanRoot, base.project, base.env, clean, "clean");
         await verify(brokenRoot, candidate.project, candidate.env, broken, "faulty");
-        if (!validateBaseline(task.checks, clean, broken) || modified(initial, await snapshot(brokenRoot)).length)
+        if (!validateBaseline(task.checks, clean, broken) || modified(initial, await snapshot(brokenRoot)).length ||
+            modified(cleanInitial, await snapshot(cleanRoot)).length)
             throw new Error("Clean or faulty baseline did not meet expectations");
         valid = true;
         if (!baselineOnly) {
@@ -209,6 +212,8 @@ export async function trial(task: Task, isolation?: Isolation | Live, baselineOn
             doctorSemanticMs: worker ? worker.trace.filter(event => event.kind === "semantic-check")
                 .reduce((sum, event) => sum + Number(event.durationMs ?? 0), 0) : null,
             verificationMs: Math.round(verificationMs), durationMs: Math.round(performance.now() - started) },
+        stageEvidence: summarizeStages({ task, worker, valid, after, repairAttempted, protectedFiles,
+            doctorVerdict, requiredCompleted, outcome: result.outcome, violations }),
         trajectory: worker ? { ...worker, recoveredJournal: journal } : null,
     };
 }
