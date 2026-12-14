@@ -1,5 +1,8 @@
+import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { BudgetExceeded, consumeBudget, requestDeadline, withSessionBudget } from "../../cli/lib/session-budget.js";
+import { BudgetExceeded, consumeBudget, event, requestDeadline, withSessionBudget } from "../../cli/lib/session-budget.js";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -23,4 +26,23 @@ test("the request signal expires inside the remaining session deadline", async (
         });
         expect(signal.aborted).toBe(true);
     });
+});
+
+test("session accounting reaches private storage before the session returns", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fixd-session-evidence-"));
+    try {
+        let file = "";
+        await withSessionBudget(async () => {
+            consumeBudget({ modelCalls: 1 });
+            event("unsupported", { body: "sensitive synthetic response" });
+            const [name] = await readdir(join(root, ".fixd"));
+            file = join(root, ".fixd", name);
+            const text = await readFile(file, "utf8");
+            expect(text).toContain('"modelCalls":1');
+            expect(text).not.toContain('"kind":"summary"');
+            expect(text).not.toContain("sensitive synthetic response");
+            expect((await stat(file)).mode & 0o777).toBe(0o600);
+        }, root);
+        expect(await readFile(file, "utf8")).toContain('"kind":"summary"');
+    } finally { await rm(root, { recursive: true, force: true }); }
 });

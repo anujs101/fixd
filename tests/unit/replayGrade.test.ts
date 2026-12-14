@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { grade, validateBaseline, type Observation } from "../../evaluation/replay/grade.js";
-import { decodeTask } from "../../evaluation/replay/task.js";
+import { decodeTask, type Check } from "../../evaluation/replay/task.js";
 import { containerArgs, containerProject, fixtureReply } from "../../evaluation/replay/controller.js";
 
 const fixture = JSON.parse(readFileSync(new URL("../../evaluation/tasks/semantic-only.v1.json", import.meta.url), "utf8"));
@@ -61,4 +61,20 @@ test("live container invocation requires an immutable local image and no network
     const traceOps = decodeTask(JSON.parse(readFileSync(new URL(
         "../../evaluation/tasks/traceops-followup.v1.json", import.meta.url), "utf8")));
     expect(containerProject(traceOps)).toBe("/trial/apps/demo-service");
+});
+
+test("optional and non-applicable oracles are advisory while skipped and unavailable required oracles block success", () => {
+    const required = { id: "primary", executable: "node", args: [], timeoutMs: 10, purpose: "repair" as const, broken: "fail" as const };
+    const schema = { ...required, id: "schema", purpose: "invariant" as const, broken: "pass" as const };
+    const evaluate = (check: Check, status: Observation["status"]) => grade({
+        valid: true, violations: [], checks: [required, check],
+        after: [{ id: "primary", status: "passed", durationMs: 1, matchedFailure: null },
+            { id: "schema", status, durationMs: 0, matchedFailure: null }],
+        requiredCompleted: true, diagnosticsPassed: true, evidenceReceived: true, repairAttempted: true,
+    }).outcome;
+    expect(evaluate({ ...schema, applicability: "not-applicable" }, "not-applicable")).toBe("SUCCESS");
+    expect(evaluate({ ...schema, requirement: "optional" }, "unavailable")).toBe("SUCCESS");
+    expect(evaluate(schema, "skipped")).toBe("INCONCLUSIVE");
+    expect(evaluate(schema, "unavailable")).toBe("INCONCLUSIVE");
+    expect(evaluate(schema, "failed")).toBe("REGRESSION");
 });

@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import { sessionInteraction } from "./session-interaction.js";
 import { contextBytes as estimatedContextBytes, contextLimit, redactContext } from "./context-budget.js";
 import { randomUUID } from "node:crypto";
 import { BudgetExceeded, consumeBudget, event, remainingMs, requestDeadline } from "./session-budget.js";
@@ -69,11 +71,7 @@ export function taskParams(task: Task): { temperature: number; max_tokens: numbe
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function sleep(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, Math.min(ms, remainingMs())));
-}
-
-type ProviderFailure = "configuration" | "authentication" | "rate-limit" | "timeout" |
+type ProviderFailure = "cancelled" | "configuration" | "authentication" | "rate-limit" | "timeout" |
     "network" | "unavailable" | "rejected" | "invalid-response";
 
 type ProviderRoute = {
@@ -83,6 +81,7 @@ type ProviderRoute = {
 };
 
 const failureLabels: Record<ProviderFailure, string> = {
+    cancelled: "Provider request cancelled",
     configuration: "No complete model route configured. Run `fixd config`.",
     authentication: "Invalid API key or insufficient endpoint permissions",
     "rate-limit": "Provider rate limit exceeded",
@@ -127,6 +126,8 @@ async function fetchWithRetry(
     direct?: { endpoint: Endpoint; model: string },
     timeoutMs?: number,
     onDispatch?: () => void,
+    cancellation?: AbortSignal,
+    onHeaders?: () => void,
 ): Promise<ProviderResponse> {
     const { __task: task, ...body } = payload;
     const config = direct ? undefined : await getConfig();
@@ -151,13 +152,18 @@ async function fetchWithRetry(
     for (let attempt = 1; ; attempt++) {
         consumeBudget({ inputTokensReserved: contextBytes, outputTokensReserved: payload.max_tokens ?? 4096,
             retries: attempt === 1 ? 0 : 1 });
-        const signal = requestDeadline(timeoutMs);
+        const deadline = requestDeadline(timeoutMs);
+        const signal = cancellation ? AbortSignal.any([deadline, cancellation]) : deadline;
         const started = Date.now();
         let res: Response | undefined;
         let failure: { kind: ProviderFailure; retryable: boolean };
         try {
+            signal.throwIfAborted();
+            event("model-stage", { requestId, stage: "dispatch" });
             onDispatch?.();
             res = await endpointFetch(endpoint, { ...resolvedPayload, signal });
+            onHeaders?.();
+            event("model-stage", { requestId, stage: "headers", status: res.status });
             if (res.ok) {
                 event("provider", { requestId, provider: endpoint.compatibility, ...route, attempt,
                     contextBytes, durationMs: Date.now() - started, status: res.status });
@@ -167,7 +173,7 @@ async function fetchWithRetry(
             void res.body?.cancel().catch(() => {});
         } catch (error) {
             if (error instanceof BudgetExceeded) throw error;
-            failure = signal.aborted ? { kind: "timeout", retryable: false }
+            failure = signal.aborted ? { kind: signal.reason?.name === "TimeoutError" ? "timeout" : "cancelled", retryable: false }
                 : error instanceof SyntaxError || error instanceof ProviderError
                     ? { kind: "invalid-response", retryable: false }
                     : { kind: "network", retryable: true };
@@ -175,26 +181,52 @@ async function fetchWithRetry(
 
         event("provider", { requestId, provider: endpoint.compatibility, ...route, attempt,
             contextBytes, durationMs: Date.now() - started, status: res?.status ?? null, failure: failure.kind });
+        event("model-stage", { requestId, stage: "failure", failure: failure.kind });
         const error = new ProviderError(failure.kind, route, res?.status);
         if (!failure.retryable || attempt >= retries) throw error;
         const wait = retryDelay(res, attempt, failure.kind);
         const spinner = spin(`${error.message} — retrying in ${wait}s`);
-        try { await sleep(wait * 1000); } finally { spinner.stop(); }
+        try { await sleep(Math.min(wait * 1000, remainingMs()), undefined, { signal: sessionInteraction()?.signal }); } finally { spinner.stop(); }
     }
 }
 
 function invalidResponse({ route, signal, requestId, res }: ProviderResponse): ProviderError {
-    const kind = signal.aborted ? "timeout" : "invalid-response";
+    const kind = signal.aborted ? (signal.reason?.name === "TimeoutError" ? "timeout" : "cancelled") : "invalid-response";
+    event("model-stage", { requestId, stage: "failure", failure: kind });
     event("provider-response-error", { requestId, ...route, status: res.status, failure: kind });
     return new ProviderError(kind, route);
 }
 
+async function boundedResponse(response: Response, limit: number) {
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("Response body unavailable");
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > limit) throw new Error("Provider response too large");
+            chunks.push(value);
+        }
+        return JSON.parse(Buffer.concat(chunks, size).toString("utf8"));
+    } catch (error) {
+        void reader.cancel().catch(() => {});
+        throw error;
+    } finally {
+        reader.releaseLock();
+    }
+}
+
 async function readCompletion(response: ProviderResponse, keepTruncatedUsage = false) {
-    const data = await response.res.json().catch(() => { throw invalidResponse(response); });
+    const consume = keepTruncatedUsage ? boundedResponse(response.res, 1024 * 1024) : response.res.json();
+    const data = await consume.catch(() => { throw invalidResponse(response); });
     const choice = data?.choices?.[0];
     const content = choice?.message?.content;
     if (typeof content !== "string" && !(keepTruncatedUsage && choice?.finish_reason === "length"))
         throw invalidResponse(response);
+    event("model-stage", { requestId: response.requestId, stage: "response" });
     const { usage } = data;
     if (Number.isFinite(usage?.prompt_tokens) || Number.isFinite(usage?.completion_tokens)) {
         event("usage", { requestId: response.requestId, ...response.route, input: usage.prompt_tokens ?? null,
@@ -224,20 +256,20 @@ export async function evaluationCompletion(
 /** Preserve reported usage even when the replay cannot use a truncated completion. */
 export function replayCompletion(
     messages: Message[], task: Task, route: { endpoint: Endpoint; model: string }, maxTokens: number, timeoutMs: number,
-    onDispatch: () => void,
+    onDispatch: () => void, cancellation?: AbortSignal, onHeaders?: () => void,
 ) {
-    return requestEvaluation(messages, task, route, maxTokens, timeoutMs, true, onDispatch);
+    return requestEvaluation(messages, task, route, maxTokens, timeoutMs, true, onDispatch, cancellation, onHeaders);
 }
 
 async function requestEvaluation(
     messages: Message[], task: Task, route: { endpoint: Endpoint; model: string }, maxTokens: number,
-    timeoutMs: number | undefined, keepTruncatedUsage: boolean, onDispatch?: () => void,
+    timeoutMs: number | undefined, keepTruncatedUsage: boolean, onDispatch?: () => void, cancellation?: AbortSignal, onHeaders?: () => void,
 ) {
     const payload: ChatPayload & { __task: Task } = {
         model: route.model, messages, stream: false, temperature: 0, redirect: "error",
         max_tokens: maxTokens, __task: task,
     };
-    const response = await fetchWithRetry(payload, 1, route, timeoutMs, onDispatch);
+    const response = await fetchWithRetry(payload, 1, route, timeoutMs, onDispatch, cancellation, onHeaders);
     const { content, usage, finishReason, model } = await readCompletion(response, keepTruncatedUsage);
     const metric = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
     if (finishReason === "length" && !keepTruncatedUsage) throw invalidResponse(response);

@@ -314,14 +314,14 @@ test("an unset task route does not fall back to another configured endpoint", as
 });
 
 test("an aborted provider request reports a route-aware timeout and does not retry", async () => {
-  const deadline = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+  const deadline = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort(new DOMException("Expired", "TimeoutError")));
   const fetchMock = vi.fn(async () => { throw new Error("Aborted"); });
   vi.stubGlobal("fetch", fetchMock);
   try {
     await expect(ask("fixture", "diagnose")).rejects.toMatchObject({
       kind: "timeout", route: { task: "diagnose", endpoint: "Test", model: "test-model" },
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
   } finally {
     deadline.mockRestore();
     vi.unstubAllGlobals();

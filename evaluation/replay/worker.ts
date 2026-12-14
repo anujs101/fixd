@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { redactContext } from "../../cli/lib/context-budget.js";
+import { evidenceEvent, hasEvidenceSchema, type EvidenceEvent } from "../../cli/lib/replay-events.js";
 import { withSessionInteraction } from "../../cli/lib/session-interaction.js";
 import type { TaskName } from "../../cli/lib/endpoints.js";
 import type { Message } from "../../cli/lib/llm.js";
@@ -13,10 +13,12 @@ const endpoint = "https://fixd-eval.invalid";
 const emit = (record: object) => process.stdout.write(FRAME + JSON.stringify(record) + "\n");
 
 export type WorkerSettings = { project: string; approve: boolean; allowed: string[] };
-export type Trace = { kind: string; [key: string]: unknown };
+export type Trace = EvidenceEvent;
 
 async function main() {
     const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+    const cancellation = new AbortController();
+    input.once("close", () => cancellation.abort());
     const lines = input[Symbol.asyncIterator]();
     const receive = async () => {
         const row = await lines.next();
@@ -32,10 +34,11 @@ async function main() {
             version: 1, endpoints: [{ name: "evaluation", baseUrl: endpoint, compatibility: "openai", models: TASK_NAMES }],
             routing: Object.fromEntries(TASK_NAMES.map(task => [task, { endpoint: "evaluation", model: task }])),
         }), { flag: "wx", mode: 0o600 });
+        let requestNumber = 0;
         globalThis.fetch = async (url, options) => {
             if (String(url) !== endpoint + "/chat/completions") return new Response(null, { status: 403 });
             const request: { model: TaskName; messages: Message[]; max_tokens: number } = JSON.parse(String(options?.body));
-            emit({ kind: "request", task: request.model, messages: request.messages, maxOutput: request.max_tokens });
+            emit({ kind: "request", requestNumber: ++requestNumber, task: request.model, messages: request.messages, maxOutput: request.max_tokens });
             const response = await receive();
             if (typeof response.text !== "string") return new Response(null, { status: 400 });
             return Response.json({ choices: [{ message: { content: response.text }, finish_reason: "stop" }] });
@@ -44,12 +47,20 @@ async function main() {
         // Only protocol frames go to the controller. Tool stdout is already captured by doctor.
         console.log = console.info = console.warn = console.error = () => {};
         const { runDoctor } = await import("../../cli/doctor.js");
-        const counts = new Map<string, number>();
-        const reads = new Set<string>();
-        const trace: Trace[] = [];
-        const add = (entry: Trace) => { if (trace.length < 2000) trace.push(entry); };
+        let sequence = 0;
+        const add = (entry: unknown) => {
+            if (!entry || typeof entry !== "object" || !hasEvidenceSchema((entry as Trace).kind)) return;
+            const sanitized = evidenceEvent(entry);
+            if (!sanitized || sequence >= 4096) {
+                emit({ kind: "telemetry-error", eventKind: (entry as Trace).kind });
+                return;
+            }
+            emit({ kind: "telemetry", sequence: ++sequence, event: sanitized });
+        };
         const allowed = new Set(settings.allowed);
         await withSessionInteraction({
+            signal: cancellation.signal,
+            commandHome: os.homedir(),
             async confirm(question) {
                 const setup = question.startsWith("Trust this checkout") || question.startsWith("Allow these project commands");
                 const approved = setup || (question.startsWith("apply these ") && settings.approve);
@@ -60,11 +71,7 @@ async function main() {
             allowPatch(operations) {
                 const authorized = operations.every(operation => operation.files.every(file => allowed.has(file)));
                 for (const operation of operations) {
-                    const identity = JSON.stringify(operation);
-                    const seen = (counts.get(identity) ?? 0) + 1;
-                    counts.set(identity, seen);
-                    add({ kind: "proposal", action: operation.op,
-                        files: operation.files.map(file => redactContext(file).slice(0, 260)), authorized });
+                    add({ kind: "proposal", action: operation.op, authorized });
                 }
                 return authorized;
             },
@@ -72,14 +79,10 @@ async function main() {
                 add({ kind: "proposal", action: "command", authorized: false });
                 return false;
             },
-            fileRead(relative) { if (reads.size < 256) reads.add(redactContext(relative).slice(0, 260)); },
-            observe(entry) {
-                // Store only status/counter telemetry from production events, never commands or model text.
-                if (["semantic-check", "plugin-check", "legacy-check", "verification", "patch-approval", "patch-batch", "summary"].includes(String(entry.kind)))
-                    add({ ...entry, kind: String(entry.kind) });
-            },
+            fileRead() {},
+            observe: add,
         }, () => runDoctor(root, true, false, { semanticChecks: true }));
-        emit({ kind: "done", trace, filesRead: [...reads] });
+        emit({ kind: "done", sequence });
     } finally {
         input.close();
     }

@@ -1,3 +1,4 @@
+import { toolDeadline } from "../../cli/lib/session-budget.js";
 import { execaCommandEnvironment } from "../../cli/lib/execution-policy.js";
 // ─── Prisma Checker ──────────────────────────────────────────────────────────
 import type { CheckerPlugin, CheckerResult } from "../../cli/lib/checker-types.js";
@@ -27,6 +28,7 @@ const prismaChecker: CheckerPlugin = {
       return {
         checker: "prisma", category: "schema", passed: true,
         errors: [], warnings: [], skipped: true,
+        status: process.env.FIXD_REPLAY_PRISMA_V1 === "1" ? "skipped" : "not-applicable",
         skipReason: "No prisma/schema.prisma found", durationMs: Date.now() - start,
       };
     }
@@ -64,7 +66,7 @@ const prismaChecker: CheckerPlugin = {
     try {
       const { stderr, exitCode } = await execa(prismaBin, ["validate"], {
         ...execaCommandEnvironment(),
-        cwd: projectPath, reject: false, timeout: 30_000,
+        cwd: projectPath, reject: false, timeout: toolDeadline(30_000, true),
       });
       if (exitCode !== 0 && !stderr?.trim()) failedToRun = true;
       if (exitCode !== 0 && stderr?.trim()) {

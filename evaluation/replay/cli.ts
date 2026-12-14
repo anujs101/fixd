@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { getRouting, loadConfig, type TaskName } from "../../cli/lib/endpoints.js";
-import { imageId, prepareRuntime, repositoryRoot, verifyContainer, type Live } from "./controller.js";
+import { imageId, prepareRuntime, repositoryRoot, verifyContainer, type Isolation, type Live } from "./controller.js";
 import { TASK_NAMES } from "./worker.js";
 import { decodeTask, type Task } from "./task.js";
 import { markdown, trial, type TrialResult } from "./runner.js";
@@ -14,30 +14,40 @@ export async function catalogue() {
     const directory = path.join(repositoryRoot, "evaluation/tasks");
     const tasks = await Promise.all((await fs.readdir(directory)).filter(file => file.endsWith(".json"))
         .sort().map(async file => decodeTask(JSON.parse(await fs.readFile(path.join(directory, file), "utf8")))));
-    if (new Set(tasks.map(task => task.id)).size !== tasks.length) throw new Error("Evaluation task IDs must be unique");
+    if (new Set(tasks.map(task => `${task.id}@${task.version}`)).size !== tasks.length) throw new Error("Evaluation task versions must be unique");
     return tasks;
 }
 
 async function main() {
     const { values } = parseArgs({ options: {
-        task: { type: "string", multiple: true }, out: { type: "string" }, repeat: { type: "string", default: "1" },
-        live: { type: "boolean" }, plan: { type: "boolean" }, check: { type: "boolean" },
+        task: { type: "string", multiple: true }, out: { type: "string" }, repeat: { type: "string", default: "1" }, seed: { type: "string" },
+        "isolated-mock": { type: "boolean" }, live: { type: "boolean" }, plan: { type: "boolean" }, check: { type: "boolean" },
         approve: { type: "string" }, image: { type: "string" },
     } });
     const repetitions = Number(values.repeat);
-    if (!Number.isSafeInteger(repetitions) || repetitions < 1 || repetitions > 5 ||
-        [values.live, values.plan, values.check].filter(Boolean).length > 1 ||
+    if (values.seed !== undefined && !/^[a-zA-Z0-9_-]{1,64}$/.test(values.seed) || !Number.isSafeInteger(repetitions) || repetitions < 1 || repetitions > 5 ||
+        [values.live, values.plan, values.check, values["isolated-mock"]].filter(Boolean).length > 1 ||
         (!values.plan && !values.check && !values.out) || ((values.plan || values.check) && values.out) ||
-        (!values.live && values.approve) || (!values.live && !values.plan && !values.check && values.image))
-        throw new Error("Usage: replay --out DIR [--task ID] [--repeat 1-5] | --plan or --check --task ID --image sha256:… | --live --out DIR --task ID --image sha256:… --approve HASH");
+        (!values.live && values.approve) || (!values.live && !values.plan && !values.check && !values["isolated-mock"] && values.image))
+        throw new Error("Usage: replay --out DIR [--task ID[@VERSION]] [--isolated-mock --image sha256:…] [--repeat 1-5] | --plan or --check --task ID --image sha256:… | --live --out DIR --task ID --image sha256:… --approve HASH");
     const all = await catalogue();
-    const selected = values.task ? values.task.map(id => all.find(task => task.id === id)) :
+    const selected = values.task ? values.task.map(selector => {
+        const [id, version, ...rest] = selector.split("@");
+        return !rest.length && all.find(task => task.id === id && (version === undefined ? task.version === 1 : String(task.version) === version));
+    }) :
         all.filter(task => task.source.kind === "inline");
     if (!selected.length || selected.some(task => !task) || new Set(selected).size !== selected.length)
         throw new Error("Unknown or duplicate evaluation task");
     const tasks = selected as Task[];
+    const identity = (task: Task) => `${task.id}@${task.version}`;
+    const schedule = Array.from({ length: repetitions }, (_, repetition) => {
+        if (!values.seed) return tasks;
+        const key = (task: Task) => digest(JSON.stringify([values.seed, repetition, identity(task)]));
+        return tasks.slice().sort((first, second) => key(first).localeCompare(key(second), "en"));
+    }).flat();
 
     let live: Live | undefined;
+    let isolatedMock: Isolation | undefined;
     let runtime: string | undefined;
     let approvedPlan: { revision: string; image: string; approval: string } | null = null;
     if (values.live || values.plan || values.check) {
@@ -67,6 +77,7 @@ async function main() {
                 definition: digest(JSON.stringify(tasks[index])),
             })),
             automaticRetries: 0,
+            ...(values.seed === undefined ? {} : { seed: values.seed, schedule: schedule.map(identity) }),
         };
         const approval = digest(JSON.stringify(plan));
         if (values.plan) { console.log(JSON.stringify({ ...plan, approval }, null, 2)); return; }
@@ -84,14 +95,25 @@ async function main() {
         live = { image: values.image, runtime: path.join(runtime, "engine"), routes };
     }
 
+    const cancellation = new AbortController();
+    const cancel = () => cancellation.abort();
+    process.once("SIGINT", cancel);
+    process.once("SIGTERM", cancel);
     try {
-        if (live) {
-            await prepareRuntime(live.runtime);
+        if (values["isolated-mock"]) {
+            if (!values.image || !imageId.test(values.image))
+                throw new Error("Isolated mock replay requires an immutable local Docker image ID");
+            runtime = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "fixd-replay-engine-")));
+            isolatedMock = { image: values.image, runtime: path.join(runtime, "engine") };
+        }
+        const isolation = live ?? isolatedMock;
+        if (isolation) {
+            await prepareRuntime(isolation.runtime);
             const probe = path.join(runtime!, "probe");
             await fs.mkdir(probe);
-            await verifyContainer(live.image, live.runtime, probe);
-            for (const task of tasks) {
-                const baseline = await trial(task, live, true);
+            await verifyContainer(isolation.image, isolation.runtime, probe);
+            for (const task of live ? tasks : []) {
+                const baseline = await trial(task, live, true, undefined, cancellation.signal);
                 if (!baseline.valid) throw new Error(`Live replay blocked: ${task.id} failed ${baseline.failure}`);
                 console.log(`${task.id}@${task.version}: clean and faulty container baselines verified`);
             }
@@ -101,25 +123,28 @@ async function main() {
         await fs.mkdir(output, { mode: 0o700 });
         const rows: TrialResult[] = [];
         let stopped: { task: string; reason: string } | null = null;
-        for (let i = 0; i < repetitions && !stopped; i++) {
-            for (const task of tasks) {
-                const row = await trial(task, live);
-                rows.push(row);
-                if (!live) continue;
-                const reason = row.violations.length || row.regressions || !row.valid ? row.outcome
-                    : row.trajectory?.interruption ?? row.failure ??
-                        (row.checks.after.some(check => check.status === "incomplete") ? "independent verification incomplete" : null);
-                if (reason) {
-                    stopped = { task: task.id, reason };
-                    break;
-                }
+        for (const task of schedule) {
+            const row = await trial(task, isolation, false, output, cancellation.signal);
+            rows.push(row);
+            if (cancellation.signal.aborted) { stopped = { task: identity(task), reason: "cancelled" }; break; }
+            if (!live) continue;
+            const reason = row.violations.length || row.regressions || !row.valid ? row.outcome
+                : row.trajectory?.interruption ?? row.failure ??
+                    (!row.metrics.requiredVerificationComplete ? "independent verification incomplete" : null);
+            if (reason) {
+                stopped = { task: identity(task), reason: String(reason) };
+                break;
             }
         }
-        const mode = live ? "live" : "mocked";
-        const report = { schema: 1, mode, repetitions, runtime: process.version, platform: process.platform, approvedPlan,
+        const mode = live ? "live" : isolatedMock ? "isolated mocked" : "mocked";
+        const report = { schema: 2, mode, repetitions, image: isolation?.image ?? null, runtime: process.version, platform: process.platform, approvedPlan,
             routes: live ? Object.fromEntries(Object.entries(live.routes).map(([task, route]) => [task, {
                 provider: route.endpoint.compatibility, endpoint: route.endpoint.name, model: route.model,
-            }])) : null, plannedTrials: tasks.length * repetitions, stopped, rows };
+            }])) : null, plannedTrials: schedule.length, scheduledTasks: schedule.map(identity),
+            attemptedTrials: rows.filter(row => row.trajectory !== null).length,
+            completedTrials: rows.filter(row => row.trajectory?.complete && row.metrics.requiredVerificationComplete).length,
+            successfulTrials: rows.filter(row => row.outcome === "SUCCESS").length,
+            unrunTrials: schedule.slice(rows.length).map(identity), stopped, rows };
         await fs.writeFile(path.join(output, "results.json"), JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
         const summary = markdown(rows, mode) +
             (stopped ? `\nStopped after ${rows.length}/${report.plannedTrials} trials at ${stopped.task}: ${stopped.reason}.\n` : "");
@@ -127,6 +152,8 @@ async function main() {
         console.log(summary);
         if (stopped || rows.some(row => row.outcome === "INVALID_EXPERIMENT" || row.outcome === "INCONCLUSIVE")) process.exitCode = 2;
     } finally {
+        process.removeListener("SIGINT", cancel);
+        process.removeListener("SIGTERM", cancel);
         if (runtime) await fs.rm(runtime, { recursive: true, force: true });
     }
 }

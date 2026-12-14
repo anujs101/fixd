@@ -1,6 +1,6 @@
 import { sessionInteraction } from "./session-interaction.js";
 import { randomUUID } from "node:crypto";
-import { consumeBudget, event, remainingMs } from "./session-budget.js";
+import { consumeBudget, event, toolDeadline } from "./session-budget.js";
 /**
  * executor.ts — Human-in-the-loop command execution
  *
@@ -182,12 +182,13 @@ export async function runCommand(command: string, cwd: string): Promise<CommandR
         }
         const configured = Number(process.env.FIXD_COMMAND_TIMEOUT ?? "120000");
         const timeout = Number.isSafeInteger(configured) && configured > 0 ? configured : 120_000;
-        const deadline = Math.min(timeout, remainingMs());
+        const deadline = toolDeadline(timeout);
         executed = true;
         const { stdout, stderr } = await execFileAsync(action.executable, [...action.args], {
             cwd,
             env: commandEnvironment(),
             timeout: deadline,
+            signal: sessionInteraction()?.signal,
             maxBuffer: 5 * 1024 * 1024,
         });
         event("command-result", { actionId, exitCode: 0, durationMs: Date.now() - start });

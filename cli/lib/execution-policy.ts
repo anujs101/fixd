@@ -1,3 +1,4 @@
+import { sessionInteraction } from "./session-interaction.js";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
@@ -27,7 +28,9 @@ export function parseCommand(text: string, cwd: string): CommandAction {
 }
 
 export function commandEnvironment(): NodeJS.ProcessEnv {
+    const home = sessionInteraction()?.commandHome;
     return {
+        ...(home ? { HOME: home, npm_config_offline: "true" } : {}),
         PATH: process.env.PATH,
         LANG: process.env.LANG,
         TERM: process.env.TERM,
@@ -37,5 +40,5 @@ export function commandEnvironment(): NodeJS.ProcessEnv {
 
 /** Execa otherwise merges process.env into an explicit environment. */
 export function execaCommandEnvironment() {
-    return { env: commandEnvironment(), extendEnv: false as const };
+    return { env: commandEnvironment(), extendEnv: false as const, cancelSignal: sessionInteraction()?.signal };
 }

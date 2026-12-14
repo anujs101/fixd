@@ -7,7 +7,7 @@ import { redactContext } from "./context-budget.js";
 import { loadConfig } from "./endpoints.js";
 import { commandEnvironment } from "./execution-policy.js";
 import { projectFile, readProjectText } from "./project-path.js";
-import { consumeBudget, event, remainingMs } from "./session-budget.js";
+import { consumeBudget, event, toolDeadline } from "./session-budget.js";
 import { sessionInteraction } from "./session-interaction.js";
 import { normalizeChecks, type CheckRun, type CheckStatus } from "./verification.js";
 
@@ -110,7 +110,7 @@ export async function runSemanticChecks(root: string): Promise<CheckRun[]> {
         try {
             consumeBudget({ toolCalls: 1 });
             await exec(check.executable, check.args, { cwd: root, env: commandEnvironment(), shell: false,
-                timeout: Math.min(check.timeoutMs, remainingMs()), maxBuffer: 256 * 1024 });
+                timeout: toolDeadline(check.timeoutMs), signal: sessionInteraction()?.signal, maxBuffer: 256 * 1024 });
             results.push({ checker: check.id, status: "passed" });
         } catch (error) {
             const failure = error as {

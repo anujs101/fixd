@@ -1,7 +1,8 @@
 import path from "node:path";
 
 export type Command = { id: string; executable: string; args: string[]; timeoutMs: number };
-export type Check = Command & { purpose: "repair" | "invariant"; broken: "pass" | "fail"; failure?: string; success?: string };
+export type Check = Command & { purpose: "repair" | "invariant"; applicability?: "applicable" | "not-applicable";
+    requirement?: "required" | "optional"; broken: "pass" | "fail"; failure?: string; success?: string };
 type Files = Record<string, string>;
 type Source =
     | { kind: "inline"; clean: Files; fault: Files }
@@ -15,7 +16,8 @@ export type Task = {
     allowed: string[]; protected: string[];
     execution: { approve: boolean; commands: "deny"; live: boolean };
     model: { fixtureResponse: string; route: "doctor-config"; maxOutput: number };
-    budgets: { requests: number; inputBytes: number; outputTokens: number; toolCalls: number; repairs: number; timeoutMs: number };
+    budgets: { requests: number; inputBytes: number; outputTokens: number; toolCalls: number; repairs: number; timeoutMs: number; providerMs?: number; inputTokensEstimated?: number;
+        toolMs?: number; trialMs?: number; verificationMs?: number; verificationReserveMs?: number };
 };
 
 const id = /^[a-z][a-z0-9-]{0,39}$/;
@@ -102,13 +104,20 @@ export function decodeTask(value: unknown): Task {
     const budgets = record(raw.budgets, "budgets");
     if (typeof execution.approve !== "boolean" || typeof execution.live !== "boolean" || execution.commands !== "deny" ||
         model.route !== "doctor-config") throw new Error("Invalid execution or model policy");
+    const version = integer(raw.version, "task version", 1, 1000);
     const diagnostics = list(raw.diagnostics, "diagnostic commands", 8, command);
     const checks = list(raw.checks, "independent checks", 12, value => {
         const spec = record(value, "independent check");
         if ((spec.purpose !== "repair" && spec.purpose !== "invariant") || (spec.broken !== "pass" && spec.broken !== "fail"))
             throw new Error("Invalid check expectations");
         if (spec.purpose === "invariant" && spec.broken !== "pass") throw new Error("An invariant must pass on the faulty baseline");
+        if ((spec.applicability !== undefined && !["applicable", "not-applicable"].includes(String(spec.applicability))) ||
+            (spec.requirement !== undefined && !["required", "optional"].includes(String(spec.requirement))) ||
+            (version === 1 && (spec.applicability !== undefined || spec.requirement !== undefined)))
+            throw new Error("Invalid check applicability or requirement for task version");
         return { ...command(spec), purpose: spec.purpose, broken: spec.broken,
+            ...(spec.applicability === undefined ? {} : { applicability: spec.applicability as Check["applicability"] }),
+            ...(spec.requirement === undefined ? {} : { requirement: spec.requirement as Check["requirement"] }),
             ...(spec.success === undefined ? {} : { success: text(spec.success, "success marker", 240) }),
             ...(spec.failure === undefined ? {} : { failure: text(spec.failure, "failure marker", 240) }) } satisfies Check;
     });
@@ -117,12 +126,17 @@ export function decodeTask(value: unknown): Task {
     const evidence = list(raw.evidence, "evidence markers", 12, value => text(value, "evidence marker", 240));
     if (!diagnostics.length || new Set(diagnostics.map(check => check.id)).size !== diagnostics.length ||
         new Set(checks.map(check => check.id)).size !== checks.length ||
-        !checks.some(check => check.purpose === "repair" && check.broken === "fail" && check.failure) ||
+        !checks.some(check => check.purpose === "repair" && check.broken === "fail" && check.failure &&
+            check.requirement !== "optional" && check.applicability !== "not-applicable") ||
         checks.some(check => check.broken === "fail" && !check.failure) ||
         !evidence.length || !allowed.length || allowed.some(file => protectedFiles.includes(file) || file === ".fixd-checks.json"))
         throw new Error("Incomplete or overlapping evaluation criteria");
+    const timeoutMs = integer(budgets.timeoutMs, "trial timeout", 1000, 180_000);
+    const timing = Object.fromEntries((["providerMs", "toolMs", "trialMs", "verificationMs", "verificationReserveMs"] as const)
+        .filter(key => budgets[key] !== undefined)
+        .map(key => [key, integer(budgets[key], key, 1, key === "trialMs" ? 360_000 : key === "verificationMs" ? 180_000 : timeoutMs - 1)]));
     return {
-        id: text(raw.id, "task ID", 40, id), version: integer(raw.version, "task version", 1, 1000),
+        id: text(raw.id, "task ID", 40, id), version,
         source: source(raw.source), fault: text(raw.fault, "fault description", 1000),
         groundTruth: text(raw.groundTruth, "hidden ground truth", 3000), diagnostics, checks, evidence, allowed, protected: protectedFiles,
         execution: { approve: execution.approve, commands: execution.commands, live: execution.live },
@@ -131,6 +145,8 @@ export function decodeTask(value: unknown): Task {
         budgets: { requests: integer(budgets.requests, "requests", 1, 20), inputBytes: integer(budgets.inputBytes, "input bytes", 1024, 512_000),
             outputTokens: integer(budgets.outputTokens, "output tokens", 16, 65_536),
             toolCalls: integer(budgets.toolCalls, "tool calls", 1, 50), repairs: integer(budgets.repairs, "repair attempts", 1, 8),
-            timeoutMs: integer(budgets.timeoutMs, "trial timeout", 1000, 180_000) },
+            timeoutMs, ...timing,
+            ...(budgets.inputTokensEstimated === undefined ? {} : { inputTokensEstimated:
+                integer(budgets.inputTokensEstimated, "estimated input tokens", 1, 512_000) }) },
     };
 }

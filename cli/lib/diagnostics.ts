@@ -1,3 +1,4 @@
+import { toolDeadline } from "./session-budget.js";
 import { event } from "./session-budget.js";
 import { sessionInteraction } from "./session-interaction.js";
 import { commandEnvironment } from "./execution-policy.js";
@@ -280,7 +281,7 @@ const STACK_CHECKERS: StackChecker[] = [
 
 async function executeCommand(command: string, cwd: string, timeout: number): Promise<{ stdout: string; stderr: string; exitCode: number }> {
     return new Promise(resolve => {
-        exec(command, { cwd, timeout, env: commandEnvironment(), maxBuffer: 5 * 1024 * 1024 }, (error, stdout, stderr) => {
+        exec(command, { cwd, timeout: toolDeadline(timeout, true), signal: sessionInteraction()?.signal, env: commandEnvironment(), maxBuffer: 5 * 1024 * 1024 }, (error, stdout, stderr) => {
             resolve({
                 stdout: (stdout ?? "").trim(),
                 stderr: (stderr || error?.message || "").trim(),
@@ -379,7 +380,7 @@ export async function runDiagnostics(projectPath: string): Promise<CheckerResult
     );
 
     if (sessionInteraction()) for (const result of results) event("legacy-check", {
-        stack: result.stack, status: result.status ?? "unavailable",
+        check: path.basename(result.checker.split(" ")[0]), status: result.status ?? "unavailable",
         errors: result.errors.length, warnings: result.warnings.length,
     });
     return results;

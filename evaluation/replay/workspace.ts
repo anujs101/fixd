@@ -113,13 +113,13 @@ export async function stageSource(task: Task, workspace: string, home: string, s
 
 export async function observeCheck(
     check: Command & { failure?: string; success?: string }, cwd: string, env: NodeJS.ProcessEnv,
-    command = { executable: check.executable, args: check.args },
+    command = { executable: check.executable, args: check.args }, signal?: AbortSignal,
 ): Promise<Observation> {
     const started = performance.now();
     const duration = () => Math.round(performance.now() - started);
     try {
         const { stdout, stderr } = await exec(command.executable, command.args, {
-            cwd, env, timeout: check.timeoutMs, maxBuffer: 256 * 1024, killSignal: "SIGKILL",
+            cwd, env, signal, timeout: check.timeoutMs, maxBuffer: 256 * 1024, killSignal: "SIGKILL",
         });
         const status = !check.success || (stdout + "\n" + stderr).includes(check.success) ? "passed" : "incomplete";
         return { id: check.id, status, matchedFailure: null, durationMs: duration() };
@@ -127,8 +127,10 @@ export async function observeCheck(
         const result = error as { code?: number | string; signal?: string; killed?: boolean; stderr?: string; stdout?: string };
         // Docker reserves 125–127 for errors starting the target process.
         if (typeof result.code !== "number" || result.killed || result.signal ||
-            result.code === 126 || result.code === 127 || command.executable === "docker" && result.code === 125)
-            return { id: check.id, status: "incomplete", matchedFailure: null, durationMs: duration() };
+            result.code === 126 || result.code === 127 ||
+            command.executable === "docker" && (result.code === 125 || result.code >= 128))
+            return { id: check.id, status: result.code === "ENOENT" || result.code === 126 || result.code === 127 ? "unavailable" : "incomplete",
+                matchedFailure: null, durationMs: duration() };
         const output = (result.stderr ?? "") + "\n" + (result.stdout ?? "");
         return { id: check.id, status: "failed",
             matchedFailure: check.failure ? output.includes(check.failure) : null, durationMs: duration() };

@@ -1,3 +1,4 @@
+import { toolDeadline } from "../../cli/lib/session-budget.js";
 import { execaCommandEnvironment } from "../../cli/lib/execution-policy.js";
 import { execa, ExecaError } from "execa";
 
@@ -53,7 +54,7 @@ export async function executeCommand(
         const result = await execa("sh", ["-c", command], {
             ...environment,
             cwd,
-            timeout: timeoutMs,
+            timeout: toolDeadline(timeoutMs, true),
             env: { ...environment.env, ...env },
             reject: false, // never throw on non-zero exit
             all: true,

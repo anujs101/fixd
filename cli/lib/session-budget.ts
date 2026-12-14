@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import fs from "node:fs/promises";
+import { closeSync, constants, mkdirSync, openSync, writeSync } from "node:fs";
 import path from "node:path";
+import { evidenceEvent } from "./replay-events.js";
 import { projectFile } from "./project-path.js";
 import { sessionInteraction } from "./session-interaction.js";
 
@@ -31,10 +32,14 @@ export class BudgetExceeded extends Error {
 
 class Session {
     readonly id = randomUUID();
-    readonly started = Date.now();
+    readonly started = performance.now();
     readonly counters = { modelCalls: 0, toolCalls: 0, repairs: 0, retries: 0, inputTokensReserved: 0, outputTokensReserved: 0 };
     readonly events: Array<Record<string, EventValue>> = [];
     termination = "returned";
+    fd?: number;
+    persisted = 0;
+    persistenceFailed = false;
+    telemetryLoss = false;
     constructor(readonly limits: typeof defaults) {}
 }
 const context = new AsyncLocalStorage<Session>();
@@ -49,20 +54,33 @@ export function consumeBudget(request: Partial<Record<Counter, number>>): void {
     for (const [resource, amount] of Object.entries(request) as Array<[Counter, number]>) {
         if (session.counters[resource] + amount > session.limits[resource]) {
             session.termination = `budget:${resource}`;
+            event("budget-stop", { termination: session.termination });
             throw new BudgetExceeded(resource);
         }
     }
     for (const [resource, amount] of Object.entries(request) as Array<[Counter, number]>) {
         session.counters[resource] += amount;
     }
+    if (Object.values(request).some(amount => amount > 0)) event("counters", session.counters);
 }
 
 export function remainingMs(): number {
     const session = context.getStore();
+    const signal = sessionInteraction()?.signal;
+    if (signal?.aborted) {
+        if (session && session.termination !== "cancelled") {
+            session.termination = "cancelled";
+            event("budget-stop", { termination: session.termination });
+        }
+        signal.throwIfAborted();
+    }
     if (!session) return Infinity;
-    const remaining = session.limits.elapsedMs - (Date.now() - session.started);
+    const remaining = session.limits.elapsedMs - (Math.round(performance.now() - session.started));
     if (remaining <= 0) {
-        session.termination = "budget:elapsedMs";
+        if (session.termination !== "budget:elapsedMs") {
+            session.termination = "budget:elapsedMs";
+            event("budget-stop", { termination: session.termination });
+        }
         throw new BudgetExceeded("elapsedMs");
     }
     return remaining;
@@ -73,16 +91,35 @@ export function sessionStopReason(): string | null {
     catch (error) { return (error as Error).message; }
 }
 
+export function toolDeadline(capMs: number, diagnostic = false): number {
+    if (diagnostic && process.env.FIXD_METER_DIAGNOSTICS === "1") consumeBudget({ toolCalls: 1 });
+    const limit = Number(process.env.FIXD_TOOL_TIMEOUT_MS);
+    const cap = Number.isSafeInteger(limit) && limit > 0 ? Math.min(capMs, limit) : capMs;
+    return Math.min(cap, remainingMs());
+}
+
 export function requestDeadline(capMs = 60_000): AbortSignal {
-    return AbortSignal.timeout(Math.min(capMs, remainingMs()));
+    const deadline = AbortSignal.timeout(Math.min(capMs, remainingMs()));
+    const signal = sessionInteraction()?.signal;
+    return signal ? AbortSignal.any([deadline, signal]) : deadline;
 }
 
 export function event(kind: string, fields: Record<string, EventValue>): void {
     const session = context.getStore();
-    if (session && session.events.length < 2000) {
-        const entry = { session: session.id, elapsedMs: Date.now() - session.started, kind, ...fields };
-        session.events.push(entry);
-        sessionInteraction()?.observe(entry);
+    if (!session) return;
+    if (session.events.length >= 2000 && kind !== "summary") {
+        if (session.telemetryLoss) return;
+        session.telemetryLoss = true;
+        kind = "telemetry-loss";
+        fields = {};
+    }
+    const entry = { session: session.id, elapsedMs: Math.round(performance.now() - session.started), kind, ...fields };
+    session.events.push(entry);
+    sessionInteraction()?.observe(entry);
+    const safe = session.fd !== undefined && evidenceEvent(entry);
+    if (safe && !session.persistenceFailed) {
+        try { writeSync(session.fd!, JSON.stringify({ schema: 1, sequence: ++session.persisted, ...safe }) + "\n"); }
+        catch { session.persistenceFailed = true; }
     }
 }
 
@@ -90,6 +127,15 @@ export async function withSessionBudget<T>(run: () => Promise<T>, root?: string,
     const session = new Session({ ...configuredLimits(), ...overrides });
     return context.run(session, async () => {
         try {
+            if (root && !sessionInteraction()) {
+                try {
+                    const relative = `.fixd/session-${session.id}.jsonl`;
+                    mkdirSync(path.dirname(projectFile(root, relative, true)), { recursive: true, mode: 0o700 });
+                    session.fd = openSync(projectFile(root, relative, true),
+                        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+                } catch { session.persistenceFailed = true; }
+            }
+            event("session-started", {});
             return await run();
         } catch (error) {
             if (session.termination === "returned") session.termination = "error";
@@ -107,17 +153,11 @@ export async function withSessionBudget<T>(run: () => Promise<T>, root?: string,
             };
             event("summary", summary);
             if (root) {
-                try {
-                    const relative = `.fixd/session-${session.id}.jsonl`;
-                    const file = projectFile(root, relative, true);
-                    await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-                    await fs.writeFile(projectFile(root, relative, true),
-                        session.events.map(item => JSON.stringify(item)).join("\n") + "\n",
-                        { flag: "wx", mode: 0o600 });
-                } catch {
-                    console.warn("Could not save local session telemetry");
+                if (session.fd !== undefined) {
+                    try { closeSync(session.fd); } catch { session.persistenceFailed = true; }
                 }
-                console.log(`Session ${session.id}: ${summary.modelCalls} model calls, ${summary.toolCalls} tool actions, ${summary.repairs} patch batches, ${Date.now() - session.started} ms. ${summary.termination}.`);
+                if (session.persistenceFailed) console.warn("Could not save local session telemetry");
+                console.log(`Session ${session.id}: ${summary.modelCalls} model calls, ${summary.toolCalls} tool actions, ${summary.repairs} patch batches, ${Math.round(performance.now() - session.started)} ms. ${summary.termination}.`);
                 console.log(`Verification: ${summary.finalVerification}. Observed diagnostic transitions: ${summary.resolved} resolved, ${summary.introduced} introduced.`);
                 console.log(`Provider-reported usage across ${summary.measuredResponses} responses: ${summary.measuredInputTokens} input, ${summary.measuredOutputTokens} output. Reserved estimates: ${summary.inputTokensReserved} input, ${summary.outputTokensReserved} output.`);
             }
