@@ -15,6 +15,8 @@ export interface CheckRun {
     status: CheckStatus;
     diagnostics: Diagnostic[];
     reason?: string;
+    /** In-process provenance from an approved failing check. Never persisted or copied verbatim to prompts. */
+    contextArguments?: readonly string[];
 }
 interface ObservedCheck {
     checker: string;

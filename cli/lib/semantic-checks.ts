@@ -135,5 +135,8 @@ export async function runSemanticChecks(root: string): Promise<CheckRun[]> {
             check: check.id, status: results.at(-1)!.status, durationMs: Date.now() - started,
         });
     }
-    return stillApproved() ? normalize(results) : unavailable("Semantic check configuration changed during verification");
+    if (!stillApproved()) return unavailable("Semantic check configuration changed during verification");
+    return normalize(results).map((result, index) => result.status === "failed"
+        ? { ...result, contextArguments: pinned.checks[index].args }
+        : result);
 }
