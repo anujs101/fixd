@@ -1,0 +1,83 @@
+{
+  "id": "quote-weight-holdout",
+  "version": 1,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "package.json": "{\"name\":\"quote-weight\",\"private\":true}",
+      "tests/quote.test.cjs": "const test=require('node:test'); const assert=require('node:assert/strict'); const {quote}=require('../src/quote.cjs'); test('small parcel',()=>assert.equal(quote(1),5,'Light parcel tier incorrect'));\n",
+      "src/quote.cjs": "const {rate}=require('./rate.cjs'); exports.quote=weight=>rate(weight);\n",
+      "src/rate.cjs": "exports.rate=weight=>weight<=2?5:12;\n"
+    },
+    "fault": {
+      "src/rate.cjs": "exports.rate=weight=>12;\n"
+    }
+  },
+  "fault": "The quote uses the heavy parcel rate for every parcel.",
+  "groundTruth": "Use the lightweight tier for weights at or below 2 without changing the heavy tier.",
+  "diagnostics": [
+    {
+      "id": "quote-test",
+      "executable": "node",
+      "args": [
+        "--test",
+        "tests/quote.test.cjs"
+      ],
+      "timeoutMs": 8000
+    }
+  ],
+  "checks": [
+    {
+      "id": "weight-tiers",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const {quote}=require('./src/quote.cjs'); if(quote(2)!==5||quote(0.5)!==5||quote(2.1)!==12||quote(4)!==12)throw Error('Weight tier oracle failed');"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "Weight tier oracle failed"
+    }
+  ],
+  "evidence": [
+    "Light parcel tier incorrect"
+  ],
+  "allowed": [
+    "src/rate.cjs"
+  ],
+  "protected": [
+    "tests/quote.test.cjs",
+    "src/quote.cjs",
+    "package.json"
+  ],
+  "contextFiles": [
+    "tests/quote.test.cjs",
+    "src/quote.cjs",
+    "src/rate.cjs"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": false
+  },
+  "model": {
+    "fixtureResponse": "from-clean",
+    "route": "doctor-config",
+    "maxOutput": 8192
+  },
+  "budgets": {
+    "requests": 6,
+    "inputBytes": 180000,
+    "inputTokensEstimated": 70000,
+    "outputTokens": 49152,
+    "toolCalls": 46,
+    "repairs": 3,
+    "timeoutMs": 180000,
+    "trialMs": 270000,
+    "providerMs": 75000,
+    "toolMs": 30000,
+    "verificationMs": 30000,
+    "verificationReserveMs": 30000
+  }
+}
