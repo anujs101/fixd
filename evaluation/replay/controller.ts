@@ -1,4 +1,4 @@
-import { observeContext, type ContextObservation } from "./stages.js";
+import { observeContext, observeSourceBlocks, type ContextObservation } from "./stages.js";
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
@@ -22,7 +22,7 @@ export type Live = Isolation & { routes: Record<TaskName, { endpoint: Endpoint; 
 export type RecordEvidence = (record: object) => void;
 export type ModelRecord = { task: string; requestHash: string; requestBytes: number; evidence: string[];
     repairPrompt: boolean; proposals: number | null; repeatedProposal: boolean; malformedPatch: boolean | null;
-    context: ContextObservation[]; correctivePrompt: boolean;
+    context: ContextObservation[]; sourceBlocks: ReturnType<typeof observeSourceBlocks>; correctivePrompt: boolean;
     endpoint: string | null; provider: string | null; requestedModel: string | null; reportedModel: string | null;
     inputTokens: number | null; outputTokens: number | null; cachedTokens: number | null;
     durationMs: number; failure: string | null; dispatched: boolean; returned: boolean; retryCount: number | null };
@@ -267,6 +267,7 @@ export async function runWorker(task: Task, workspace: string, project: string, 
                 evidence: task.evidence.filter(marker => latestUser.includes(marker)),
                 repairPrompt, correctivePrompt, proposals: null, repeatedProposal: false, malformedPatch: null,
                 context: observeContext(project, latestUser, task.contextFiles ?? [], route?.endpoint.apiKey),
+                sourceBlocks: observeSourceBlocks(task, latestUser),
                 endpoint: route?.endpoint.name ?? null, provider: route?.endpoint.compatibility ?? null,
                 requestedModel: route?.model ?? null, reportedModel: null,
                 inputTokens: null, outputTokens: null, cachedTokens: null,
@@ -274,7 +275,7 @@ export async function runWorker(task: Task, workspace: string, project: string, 
             model.push(row);
             const requestId = randomUUID();
             persist({ kind: "request-reserved", requestId, requestNumber, task: taskName, inputBytes: bytes, inputTokensEstimated: estimate, outputTokens: cap,
-                diagnosticMarkers: row.evidence.length, context: row.context, correctivePrompt });
+                diagnosticMarkers: row.evidence.length, context: row.context, sourceBlocks: row.sourceBlocks, correctivePrompt });
             const requestStart = performance.now();
             try {
                 const providerMs = Math.floor(Math.min(remaining, task.budgets.providerMs ?? Infinity));

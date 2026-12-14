@@ -4,13 +4,14 @@ import type { runWorker } from "./controller.js";
 import { requiredChecks, type Observation, type Outcome } from "./grade.js";
 import type { Task } from "./task.js";
 
-export type ContextObservation = { file: string; status: "CURRENT" | "DIFFERENT" | "NO_BLOCK" | "UNKNOWN" };
+export type ContextObservation = { file: string; status: "CURRENT" | "EXCERPT" | "DIFFERENT" | "NO_BLOCK" | "UNKNOWN" };
 
 export function observeContext(project: string, userPrompt: string, files: string[], secret?: string): ContextObservation[] {
     return files.map(file => {
         const label = `--- CURRENT CONTENT OF ${file} ---\n`;
         const index = userPrompt.indexOf(label);
-        if (index < 0) return { file, status: "NO_BLOCK" };
+        if (index < 0) return { file, status: userPrompt.includes(`--- CURRENT EXCERPT OF ${file} ---\n`)
+            ? "EXCERPT" : "NO_BLOCK" };
         const start = index + label.length;
         const end = userPrompt.indexOf(`\n--- END ${file} ---`, start);
         let current = readProjectText(project, file);
@@ -20,6 +21,18 @@ export function observeContext(project: string, userPrompt: string, files: strin
         }
         return { file, status: redactContext(current, secret) === userPrompt.slice(start, end) ? "CURRENT" : "DIFFERENT" };
     });
+}
+
+// Count only explicit source blocks. Never retain file names supplied by an unclassified prompt.
+export function observeSourceBlocks(task: Task, userPrompt: string) {
+    const known = new Set(task.contextFiles ?? []);
+    if (task.source.kind === "inline") {
+        for (const name of [...Object.keys(task.source.clean), ...Object.keys(task.source.fault)]) known.add(name);
+    }
+    const sourceBlocks = new Set([...userPrompt.matchAll(/^--- CURRENT (?:CONTENT|EXCERPT) OF ([^\r\n]+) ---$/gm)]
+        .map(match => match[1]));
+    const declared = [...sourceBlocks].filter(name => known.has(name));
+    return { declared, unclassified: sourceBlocks.size - declared.length };
 }
 
 type SummaryInput = {
@@ -49,7 +62,7 @@ export function summarizeStages({
         row.evidence.length === task.evidence.length && row.context.length && row.context.every(file => file.status === "CURRENT"));
     const approvalDecisions = trace.filter(row => row.kind === "patch-approval").map(row => row.approved);
     const contextGap = repairRequests.some(row => row.evidence.length < task.evidence.length ||
-        row.context.some(file => file.status === "NO_BLOCK" || file.status === "DIFFERENT"));
+        row.context.some(file => file.status === "NO_BLOCK" || file.status === "DIFFERENT" || file.status === "EXCERPT"));
     const anyRequiredFailed = required.some(check => check.status === "failed");
 
     return {
@@ -62,7 +75,7 @@ export function summarizeStages({
         },
         context: {
             status: contextComplete ? "OBSERVED" : contextGap ? "GAP" : "UNKNOWN",
-            repairRequests: repairRequests.map(row => ({ diagnosticMarkers: row.evidence.length, files: row.context })),
+            repairRequests: repairRequests.map(row => ({ diagnosticMarkers: row.evidence.length, files: row.context, sourceBlocks: row.sourceBlocks })),
         },
         diagnosis: { status: "UNKNOWN" },
         planning: {

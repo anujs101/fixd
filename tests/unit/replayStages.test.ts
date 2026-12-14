@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { observeContext, summarizeStages } from "../../evaluation/replay/stages.js";
+import { observeContext, observeSourceBlocks, summarizeStages } from "../../evaluation/replay/stages.js";
 import { decodeTask } from "../../evaluation/replay/task.js";
 
 test("prompt probes distinguish current snapshots, missing blocks, differences and unreadable files", async () => {
@@ -35,4 +35,15 @@ test("a passing independent result does not imply that the causal diagnosis was 
     expect(stages.context.status).toBe("UNKNOWN");
     expect(stages.planning.appropriateness).toBe("UNKNOWN");
     expect(stages.verification).toMatchObject({ status: "PASSED", agreement: "AGREES_ON_FULL_REPAIR" });
+});
+
+test("source inventory emits only fixture-known labels and counts unknown labels without retaining their paths", () => {
+    const task = decodeTask(JSON.parse(readFileSync(new URL(
+        "../../evaluation/tasks/semantic-only.v2.json", import.meta.url), "utf8")));
+    const summary = observeSourceBlocks(task, [
+        "--- CURRENT CONTENT OF app.cjs ---",
+        "--- CURRENT EXCERPT OF check.cjs ---",
+        "--- CURRENT CONTENT OF private-unclassified.cjs ---",
+    ].join("\n"));
+    expect(summary).toEqual({ declared: ["app.cjs", "check.cjs"], unclassified: 1 });
 });
