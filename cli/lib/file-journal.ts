@@ -20,7 +20,7 @@ function isMissing(error: unknown): boolean {
     return (error as NodeJS.ErrnoException).code === "ENOENT";
 }
 
-export async function replaceFile(absolute: string, data: string | Buffer, mode: number): Promise<void> {
+export async function replaceFile(absolute: string, data: string | Buffer, mode: number, beforeRename?: () => Promise<void>): Promise<void> {
     const temp = `${absolute}.fixd-${randomUUID()}.tmp`;
     const handle = await fs.open(temp, "wx", mode);
     try {
@@ -28,6 +28,7 @@ export async function replaceFile(absolute: string, data: string | Buffer, mode:
         await handle.chmod(mode);
         await handle.sync();
         await handle.close();
+        await beforeRename?.();
         await fs.rename(temp, absolute);
     } finally {
         await handle.close().catch(() => {});
@@ -141,7 +142,10 @@ export async function restoreJournal(root: string, journal: FileJournal, pending
         if (entry.before === null) await fs.unlink(absolute);
         else {
             await fs.mkdir(path.dirname(absolute), { recursive: true });
-            await replaceFile(projectFile(root, entry.path), Buffer.from(entry.before.data, "base64"), entry.before.mode);
+            await replaceFile(projectFile(root, entry.path), Buffer.from(entry.before.data, "base64"), entry.before.mode, async () => {
+                if (!matches(await image(root, entry.path), entry.after))
+                    throw new Error(`Restore interrupted because ${entry.path} changed`);
+            });
         }
     }
     journal.status = "rolled-back";

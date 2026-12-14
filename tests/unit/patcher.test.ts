@@ -353,6 +353,8 @@ describe("failure-path transaction observations", () => {
     const text = "<<<WRITE: one.ts>>>\nfirst\n<<<WRITE: two.ts>>>\nsecond\n<<<END>>>";
     expect(parsePatchOperations(text).parseErrors.length).toBeGreaterThan(0);
     expect(parsePatchOperations(text.replaceAll("\n", " ")).parseErrors.length).toBeGreaterThan(0);
+    expect(parsePatchOperations("<<<EDIT: one.json>>> <<<SEARCH>>> <<<SEARCH>>> before <<<REPLACE>>> {} <<<END>>>").parseErrors.length)
+      .toBeGreaterThan(0);
     const result = await proposeAndApply(text, root, { mode: "approve-set" });
     expect(result[0].reason).toBe("malformed-patch");
     expect(readdirSync(root)).toEqual([]);

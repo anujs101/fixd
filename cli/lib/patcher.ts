@@ -146,14 +146,19 @@ export function parsePatchOperations(agentText: string): ParseResult {
         }
         spans.push(item);
     }
+    const controls = /<<<(WRITE|EDIT|DELETE|RENAME|SEARCH|REPLACE|END)\b/g;
+    const expected = { create: "WRITE END", edit: "EDIT SEARCH REPLACE END", delete: "DELETE", rename: "RENAME",
+        append: "", prepend: "" };
     let span = 0;
-    for (const marker of agentText.matchAll(/<<<(?:WRITE|EDIT|DELETE|RENAME|SEARCH|REPLACE|END)\b/g)) {
+    for (const marker of agentText.matchAll(controls)) {
         while (span < spans.length && spans[span].end <= marker.index) span++;
-        if (spans[span]?.start <= marker.index) {
-            if (spans[span].start === marker.index || !/^<<<(?:WRITE|EDIT|DELETE|RENAME)\b/.test(marker[0])) continue;
-        }
+        if (spans[span]?.start <= marker.index) continue;
         parseErrors.push("Malformed or incomplete patch marker");
         break;
+    }
+    for (const item of spans) {
+        const tokens = [...agentText.slice(item.start, item.end).matchAll(controls)].map(marker => marker[1]).join(" ");
+        if (tokens !== expected[item.op.op]) parseErrors.push("Unexpected control marker within patch operation");
     }
     return { operations: spans.map(item => item.op), parseErrors };
 }
@@ -315,7 +320,7 @@ function patchIdentity(op: PatchOperation, state: FileState) {
 
 async function mutatePatch(
     op: PatchOperation, root: string, before: FileImage[],
-    apply: (after: FileImage[], change: () => Promise<void>) => Promise<void>,
+    apply: (after: FileImage[], change: (beforeMutation: () => Promise<void>) => Promise<void>) => Promise<void>,
 ): Promise<PatchResult> {
     const absolute = projectFile(root, op.path);
     const original = before[0] && Buffer.from(before[0].data, "base64").toString("utf8");
@@ -324,13 +329,17 @@ async function mutatePatch(
     switch (op.op) {
         case "delete":
             if (_sessionCreatedFiles.has(path.join(path.resolve(root), op.path))) throw new PatchFailure("policy-rejection", "Blocked: cannot delete file created in this session");
-            await apply([null], () => fs.unlink(projectFile(root, op.path)));
+            await apply([null], async beforeMutation => {
+                await beforeMutation();
+                await fs.unlink(projectFile(root, op.path));
+            });
             diff = prefixLines((original ?? "").split("\n"), "- ");
             break;
         case "rename":
             if (!before[0]) throw new PatchFailure("filesystem", "Rename source does not exist");
-            await apply([null, before[0]], async () => {
+            await apply([null, before[0]], async beforeMutation => {
                 await fs.mkdir(path.dirname(projectFile(root, op.to)), { recursive: true });
+                await beforeMutation();
                 await fs.rename(projectFile(root, op.path), projectFile(root, op.to));
             });
             diff = `  ${op.path} → ${op.to}`;
@@ -348,9 +357,9 @@ async function mutatePatch(
             }
             if (Buffer.byteLength(content) > FILE_IMAGE_LIMIT)
                 throw new PatchFailure("journal-failure", "Result exceeds the file journal size limit");
-            await apply([{ data: Buffer.from(content).toString("base64"), mode }], async () => {
+            await apply([{ data: Buffer.from(content).toString("base64"), mode }], async beforeMutation => {
                 if (op.op === "create") await fs.mkdir(path.dirname(absolute), { recursive: true });
-                await replaceFile(projectFile(root, op.path), content, mode);
+                await replaceFile(projectFile(root, op.path), content, mode, beforeMutation);
             });
         }
     }
@@ -540,15 +549,19 @@ async function applyTransaction(ops: PatchOperation[], root: string,
                         entries.forEach((entry, offset) => { entry.after = after[offset]; });
                         try {
                             await saveJournal(root, journal);
-                            // Check again after journal I/O before admitting the mutation.
-                            await checkState(index);
-                        } catch (error) {
+                        } catch {
                             entries.forEach(entry => { entry.after = entry.before; });
-                            if (error instanceof PatchFailure || error instanceof BudgetExceeded || (error as Error)?.name === "AbortError") throw error;
                             throw new PatchFailure("journal-failure", "Could not record intended changes");
                         }
-                        pending = targets(op);
-                        await change();
+                        try {
+                            await change(async () => {
+                                await checkState(index);
+                                pending = targets(op);
+                            });
+                        } catch (error) {
+                            if (!pending.length) entries.forEach(entry => { entry.after = entry.before; });
+                            throw error;
+                        }
                     }));
                     pending = [];
                     observe("execute", "completed", { transaction, action, operation: op.op });
