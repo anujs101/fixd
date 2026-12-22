@@ -20,7 +20,7 @@ export function aggregateIssues(results: CheckerResult[], plugins: CheckerPlugin
     const autoFixable = plugin?.canAutoFix ?? false;
 
     for (const err of result.errors) {
-      const key = `${result.checker}:${err.file ?? ""}:${err.line ?? ""}:${err.code ?? err.message.slice(0, 40)}`;
+      const key = JSON.stringify([result.checker, err.file, err.line, err.col, err.code, err.severity, err.message]);
       if (seen.has(key)) continue;
       seen.add(key);
 
@@ -47,7 +47,6 @@ export function aggregateIssues(results: CheckerResult[], plugins: CheckerPlugin
  *   1. Checker dependency chain (requires)
  *   2. File overlap (same file, different checkers)
  *   3. Category ordering (env → deps → schema → compile → lint → build)
- *   4. Import/code-level heuristics (from error messages)
  */
 export function buildIssueGraph(
   results: CheckerResult[],
@@ -99,20 +98,7 @@ export function buildIssueGraph(
     }
   }
 
-  // ── 3. Import/code-level heuristics ─────────────────────────────────────
-  // "Cannot find module X" → other errors in importing files are effects.
-  const moduleNotFound = nodes.filter(n => n.message.includes("Cannot find module") || n.message.includes("Cannot find name"));
-  for (const root of moduleNotFound) {
-    for (const other of nodes) {
-      if (other.id === root.id) continue;
-      if (other.file && root.file && other.file !== root.file) {
-        // Low confidence: same file is more reliable (handled above)
-        edges.push({ from: root.id, to: other.id, relationship: "causes", confidence: 0.3 });
-      }
-    }
-  }
-
-  // ── 4. Category ordering ────────────────────────────────────────────────
+  // ── 3. Category ordering ────────────────────────────────────────────────
   const categoryOrder: CheckerCategory[] = ["env", "deps", "schema", "compile", "lint", "build", "container", "vcs", "structure"];
   for (let ci = 0; ci < categoryOrder.length; ci++) {
     for (let cj = ci + 1; cj < categoryOrder.length; cj++) {
@@ -138,7 +124,14 @@ export function buildIssueGraph(
 
   // Compute root causes (no incoming edges)
   const hasIncoming = new Set(uniqueEdges.map(e => e.to));
-  const rootCauses = nodes.filter(n => !hasIncoming.has(n.id));
+  let rootCauses = nodes.filter(n => !hasIncoming.has(n.id));
+
+  // Safety net: if the graph is over-connected and all nodes have incoming
+  // edges (rootCauses collapsed to 0), fall back to treating all nodes as
+  // root causes. Better to show all errors than silently report "0 remaining."
+  if (rootCauses.length === 0 && nodes.length > 0) {
+    rootCauses = [...nodes];
+  }
 
   // Compute leaf issues (no outgoing edges)
   const hasOutgoing = new Set(uniqueEdges.map(e => e.from));
@@ -154,7 +147,7 @@ const CATEGORY_RULES: Record<string, string> = {
   compile: "COMPILER ERROR — fix ONLY the exact line(s) reported. Use <<<EDIT>>> with SEARCH/REPLACE. Do NOT rewrite the entire file. Do NOT add new code.",
   lint: "LINT ISSUE — fix ONLY the reported rule violation. One targeted <<<EDIT>>> per issue.",
   schema: "SCHEMA ISSUE — fix ONLY the reported schema problem. Do NOT add new models or relationships.",
-  env: "ENV ISSUE — add ONLY the missing variable. Use a single <<<EDIT>>> on .env.",
+  env: "ENV ISSUE — check the variable name against the public template and application. You may correct the public template when its declaration is wrong. Never edit a private environment file or invent a secret value.",
   deps: "DEPENDENCY ISSUE — edit package.json to add/remove ONLY the reported dependency.",
   build: "BUILD FAILURE — fix ONLY the build errors. Do NOT regenerate the entire project.",
   structure: "MISSING FILE — create ONLY the reported missing file. Minimal viable content.",
@@ -163,7 +156,7 @@ const CATEGORY_RULES: Record<string, string> = {
 };
 
 /** Format the issue graph as a structured report for the LLM. */
-export function formatGraphForPrompt(graph: IssueGraph, stackLabel: string): string {
+export function formatGraphForPrompt(graph: IssueGraph, stackLabel: string, mode: "diagnose" | "repair" = "repair"): string {
   const lines: string[] = [
     `## Stack: ${stackLabel}`,
     `## Issues: ${graph.nodes.length} total, ${graph.rootCauses.length} root causes`,
@@ -171,7 +164,7 @@ export function formatGraphForPrompt(graph: IssueGraph, stackLabel: string): str
   ];
 
   if (graph.rootCauses.length === 0) {
-    lines.push("No issues detected. All checkers passed.");
+    lines.push("The graph contains no checker diagnostics.");
     return lines.join("\n");
   }
 
@@ -182,16 +175,33 @@ export function formatGraphForPrompt(graph: IssueGraph, stackLabel: string): str
     byCategory.get(rc.category)!.push(rc);
   }
 
-  for (const [category, causes] of byCategory) {
+  // Config-first ordering: config categories (env, deps, structure) must be
+  // fixed BEFORE source categories (compile, lint). Source-file import style
+  // depends on config decisions — fixing source first causes flip-flop loops.
+  // TODO(structural-gate): v2 — structurally withhold source errors from the
+  // prompt entirely until config root causes are resolved, rather than relying
+  // on ordering + text rules (soft enforcement).
+  const CONFIG_FIRST_ORDER: CheckerCategory[] = [
+    "env", "deps", "structure", "schema", "compile", "lint", "build", "container", "vcs",
+  ];
+  const sortedCategories = [...byCategory.entries()].sort(([a], [b]) => {
+    const ai = CONFIG_FIRST_ORDER.indexOf(a as CheckerCategory);
+    const bi = CONFIG_FIRST_ORDER.indexOf(b as CheckerCategory);
+    return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+  });
+
+  for (const [category, causes] of sortedCategories) {
     const rule = CATEGORY_RULES[category] ?? "Fix the reported issue with the smallest possible change.";
     lines.push(`## ${category.toUpperCase()} (${causes.length} issue(s))`);
-    lines.push(`  REPAIR STRATEGY: ${rule}`);
+    if (mode === "repair") lines.push(`  REPAIR STRATEGY: ${rule}`);
     for (const rc of causes) {
       const label = rc.file ? `${rc.file}${rc.line ? `:${rc.line}` : ""}` : "(no file)";
       lines.push(`  - ${rc.message} ${label !== "(no file)" ? `(${label})` : ""}`);
     }
     lines.push("");
   }
+
+  if (mode === "diagnose") return lines.join("\n");
 
   lines.push("## CRITICAL RULES");
   lines.push("1. Make the SMALLEST possible change that satisfies the checker.");
@@ -202,6 +212,7 @@ export function formatGraphForPrompt(graph: IssueGraph, stackLabel: string): str
   lines.push("6. Preserve all existing code that the checker did not flag.");
   lines.push("7. For parser/syntax errors (TS1xxx): fix ONLY the reported token, not the surrounding code.");
   lines.push("8. Output patches directly. No explanations. No prose.");
+  lines.push("9. Check module settings before changing an import. Change configuration only when the diagnostics show it is faulty.");
 
   return lines.join("\n");
 }

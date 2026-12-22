@@ -10,6 +10,7 @@ const MODULE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts",
 const MAX_FILES = 10;
 const MAX_PROBES = 80;
 const MAX_SOURCE_BYTES = 16_000;
+const TS_IMPORT_DIAGNOSTICS = new Set(["TS2307", "TS2834", "TS2835", "TS5097", "TS7016"]);
 
 type Candidate = { file: string; origin: string; depth: number; line?: number };
 type SourceReference = { specifier: string; relativeToFile: boolean };
@@ -129,6 +130,10 @@ export function collectRepairContext(root: string, checks: CheckRun[]): string[]
         if (diagnostic.severity === "error" && diagnostic.file)
             add(diagnostic.file, "blocking diagnostic", 0, diagnostic.line);
     }
+    const typescript = failed.find(check => check.id === "plugin:typescript");
+    const importFailure = typescript?.diagnostics.some(d => d.code && TS_IMPORT_DIAGNOSTICS.has(d.code));
+    if (importFailure || typescript?.diagnostics.some(d => !d.file)) add("tsconfig.json", "compiler configuration");
+    if (importFailure) add("package.json", "module type");
     for (const check of failed) {
         for (const diagnostic of check.diagnostics) {
             if (diagnostic.severity !== "error") continue;
@@ -145,8 +150,7 @@ export function collectRepairContext(root: string, checks: CheckRun[]): string[]
     }
     // Configuration can be implicated even when a compiler or manifest parser emits no file location.
     if (failed.some(check => check.id === "plugin:package-json")) add("package.json", "manifest checker");
-    if (failed.some(check => check.id === "plugin:typescript" && check.diagnostics.some(d => !d.file)))
-        add("tsconfig.json", "compiler configuration");
+    if (failed.some(check => check.id === "plugin:env")) add(".env.example", "environment template");
 
     const blocks: string[] = [];
     let remaining = MAX_SOURCE_BYTES;

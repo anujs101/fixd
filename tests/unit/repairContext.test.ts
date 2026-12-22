@@ -63,3 +63,13 @@ test("uses a bounded excerpt around the diagnostic when a full file cannot fit",
     expect(block).not.toContain("line 1 ");
     expect(Buffer.byteLength(block)).toBeLessThanOrEqual(5000);
 });
+
+test("includes a public environment template for missing variables without exposing private values", async () => {
+    await put(".env.example", "SHIPMENT_REGION=\n");
+    await put(".env", "SHIPMENT_REGION=private-fixture-value\n");
+    const failed = { ...check([{ file: ".env", source: "plugin", checker: "env" }]), id: "plugin:env" };
+    const blocks = collectRepairContext(root, [failed]);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toContain("CURRENT CONTENT OF .env.example");
+    expect(blocks[0]).not.toContain("private-fixture-value");
+});

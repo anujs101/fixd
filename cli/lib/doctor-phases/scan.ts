@@ -24,6 +24,7 @@ export interface ScanResult {
   diagContext: string;
   knownStack: KnownStack;
   typescriptResult?: CheckerResult;
+  legacyResults?: Awaited<ReturnType<typeof runDiagnostics>>;
 }
 
 export async function runScanPhase(
@@ -96,7 +97,7 @@ export async function runScanPhase(
   printDetectedIssues(issues);
 
   return { scan, currentMemory, projectLibraries, issues, autoFixable, manual, knownTypes, diagContext,
-    knownStack, typescriptResult };
+    knownStack, typescriptResult, legacyResults: diagnostics };
 }
 
 // ─── Build scan context for LLM prompt ─────────────────────────────────────

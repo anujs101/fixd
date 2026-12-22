@@ -248,7 +248,7 @@ export async function runWorker(task: Task, workspace: string, project: string, 
             const bytes = Buffer.byteLength(JSON.stringify(safe));
             const estimate = Math.ceil(bytes / 3) + 16 * messages.length;
             const repairPrompt = latestUser.includes("FRESH DIAGNOSTIC PASS");
-            const correctivePrompt = repairPrompt && latestUser.includes("Previous patch refused (");
+            const correctivePrompt = repairPrompt && /Previous (?:patch (?:refused \(|failed verification\.)|response contained no usable file edit\.)/.test(latestUser);
             if (!Number.isSafeInteger(event.maxOutput) || event.maxOutput < 16) throw new Error("Invalid output reservation");
             const cap = Math.min(event.maxOutput, task.model.maxOutput, task.budgets.outputTokens - outputReserved);
             const remaining = task.budgets.timeoutMs - (performance.now() - started) - (task.budgets.verificationReserveMs ?? 0);

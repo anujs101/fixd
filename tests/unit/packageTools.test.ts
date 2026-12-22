@@ -69,6 +69,14 @@ test("stack discovery uses the target package identity of a declared alias", () 
   expect(signals.Vite).toBeUndefined();
 });
 
+test.each([
+  ["index.js", false], ["index.cjs", false], ["index.ts", true], ["index.tsx", true], ["index.mts", true], ["index.cts", true],
+])("stack discovery determines TypeScript from the source file type (%s)", (filename, typescript) => {
+  mkdirSync(path.join(root, "src"));
+  writeFileSync(path.join(root, "src", filename), "");
+  expect(Boolean(discoverStack(root).signals.TypeScript)).toBe(typescript);
+});
+
 test("recognizes an exact binary installed at the workspace root", async () => {
   const member = path.join(root, "apps", "web");
   const bins = path.join(root, "node_modules", ".bin");

@@ -66,7 +66,7 @@ export async function runCheckerPhase(
   }
 
   const checkerContext = checkerGraph
-    ? formatGraphForPrompt(checkerGraph, Object.keys(knownStack.signals).join(", "))
+    ? formatGraphForPrompt(checkerGraph, Object.keys(knownStack.signals).join(", "), "diagnose")
     : "";
 
   return { allPlugins, checkerResults, checkerGraph, checkerContext, knownStack, currentMemory };

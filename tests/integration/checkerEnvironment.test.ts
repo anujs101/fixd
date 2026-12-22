@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, vi } from "vitest";
 import typescriptChecker from "../../checkers/typescript/plugin.js";
+import prismaChecker from "../../checkers/prisma/plugin.js";
 import { runDiagnostics } from "../../cli/lib/diagnostics.js";
 import { captureVerification } from "../../cli/lib/doctor-phases/verify.js";
 import { executeCommand } from "../../src/actions/executeCommand.js";
@@ -12,6 +13,29 @@ const credentialNames = [
     "GROQ_API_KEY", "OPENROUTER_API_KEY", "CLARIFAI_PAT", "CONTEXT7_API_KEY",
     "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "DEEPSEEK_API_KEY", "Deepseek", "FIXTURE_PROVIDER_CREDENTIAL",
 ];
+
+test("Prisma keeps every schema diagnostic and distinguishes validator startup errors", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "fixd-prisma-diagnostics-"));
+    try {
+        const binDir = path.join(root, "node_modules", ".bin");
+        await mkdir(binDir, { recursive: true });
+        await mkdir(path.join(root, "prisma"));
+        await writeFile(path.join(root, "prisma", "schema.prisma"), "model Fixture {}\n");
+        const bin = path.join(binDir, "prisma");
+        const report = (lines: string[]) => writeFile(bin,
+            `#!/usr/bin/env node\nconsole.error(${JSON.stringify(lines.join("\n"))}); process.exitCode = 1;\n`, { mode: 0o755 });
+        await report(["Error code: P1012", "\x1b[91merror\x1b[0m: First index refers to an unknown field.",
+            "  --> prisma/schema.prisma:10", "error: Second index refers to an unknown field.", "  --> prisma/schema.prisma:11"]);
+        expect(await prismaChecker.check(root)).toMatchObject({ status: "failed", errors: [
+            { code: "P1012", line: 10, message: "First index refers to an unknown field." },
+            { code: "P1012", line: 11, message: "Second index refers to an unknown field." },
+        ] });
+        await report(["Error: could not load the validator engine"]);
+        expect(await prismaChecker.check(root)).toMatchObject({ status: "error", errors: [], skipReason: expect.stringContaining("load the validator engine") });
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
 
 test("doctor subprocess paths run a disposable checker without inheriting provider credentials", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "fixd-checker-environment-"));

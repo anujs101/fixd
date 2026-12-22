@@ -215,9 +215,9 @@ function parseGeneric(stdout: string, stderr: string, _projectPath: string): Par
 const STACK_CHECKERS: StackChecker[] = [
     {
         stack: "JavaScript (ESLint)",
-        indicators: [".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yaml", "eslint.config.js", "eslint.config.mjs"],
+        indicators: [".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yaml", ".eslintrc.yml", "eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", "eslint.config.mts", "eslint.config.cts"],
         command: "node_modules/.bin/eslint . --ext .js,.jsx,.ts,.tsx --format json --max-warnings 0",
-        fallbacks: ["npx --no eslint . --ext .js,.jsx,.ts,.tsx --format json --max-warnings 0"],
+        fallbacks: ["eslint . --ext .js,.jsx,.ts,.tsx --format json --max-warnings 0", "npx --no eslint . --ext .js,.jsx,.ts,.tsx --format json --max-warnings 0"],
         parseOutput: parseEslint,
     },
     {
