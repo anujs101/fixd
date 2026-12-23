@@ -13,11 +13,16 @@ import { clearNormalizedPatchHistory, resetBackupSession } from "../../cli/lib/p
 import type { CheckerPlugin } from "../../cli/lib/checker-types.js";
 import { confirm, info, printFix, success } from "../../cli/lib/display.js";
 import { sendMessage } from "../../cli/lib/agent.js";
+import { ask } from "../../cli/lib/llm.js";
 import { withSemanticChecks } from "../../cli/lib/semantic-checks.js";
 import { loadJournal } from "../../cli/lib/file-journal.js";
 import { runDoctor } from "../../cli/doctor.js";
 
 vi.mock("../../cli/lib/versionCheck.js", () => ({ checkForUpdate: async () => {} }));
+vi.mock("../../cli/lib/llm.js", async importOriginal => ({
+    ...await importOriginal<typeof import("../../cli/lib/llm.js")>(),
+    ask: vi.fn(async () => '{"decision":"proceed"}'),
+}));
 vi.mock("../../cli/lib/agent.js", () => ({
     sendMessage: vi.fn(async () => [{ text: "<<<EDIT: sample.ts>>>\n<<<SEARCH>>>\nbefore\n<<<REPLACE>>>\nafter\n<<<END>>>" }]),
     setActiveProject: () => {},
@@ -49,6 +54,7 @@ beforeEach(async () => {
     resetBackupSession();
     vi.mocked(confirm).mockReset();
     vi.mocked(sendMessage).mockReset();
+    vi.mocked(ask).mockClear();
     vi.mocked(info).mockClear();
     vi.mocked(success).mockClear();
 });
@@ -190,6 +196,8 @@ test("doctor runs the real TypeScript compiler once before repair and once after
     expect(await readFile(file, "utf8")).toBe(repaired);
     const runs = (await readFile(path.join(root, "compiler-runs.jsonl"), "utf8")).trim().split("\n");
     expect(runs.map(row => JSON.parse(row))).toEqual([original, repaired]);
+    // A compiler error defines its own fix, so no requirement assessment is spent on it.
+    expect(ask).not.toHaveBeenCalled();
     expect(info).toHaveBeenCalledWith("Repair verification: FIXED (1 resolved, 0 introduced)");
 });
 

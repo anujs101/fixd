@@ -155,7 +155,7 @@ function detectFilePatterns(projectPath: string): StackSignal[] {
       if (e.isDirectory()) { scan(path.join(dir, e.name), depth + 1); continue; }
       if (e.name.endsWith(".tsx")) hasTsx = true;
       if (e.name.endsWith(".jsx")) hasJsx = true;
-      if (e.isFile() && /\.(?:ts|tsx|mts|cts)$/.test(e.name)) hasTs = true;
+      if (e.isFile() && /\.(?:ts|tsx|mts|cts)$/.test(e.name) && !/\.(?:d|test-d)\.(?:ts|mts|cts)$/.test(e.name)) hasTs = true;
       if (e.name.endsWith(".py")) hasPy = true;
       if (e.name.endsWith(".rs")) hasRs = true;
       if (e.name.endsWith(".go")) hasGo = true;
@@ -199,7 +199,7 @@ function detectLockfiles(projectPath: string): StackSignal[] {
 
 function computeProjectHash(projectPath: string): string {
   // Invalidate saved discovery results when the detection rules change.
-  const hash = createHash("sha256").update("2\0");
+  const hash = createHash("sha256").update("3\0");
   const keyFiles = ["package.json", "tsconfig.json", "tsconfig.base.json", "Cargo.toml", "go.mod", "Gemfile", "composer.json"];
   for (const f of keyFiles) {
     const fp = path.join(projectPath, f);

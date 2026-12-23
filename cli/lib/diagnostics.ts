@@ -56,7 +56,7 @@ interface StackChecker {
     /** Files whose existence confirms this stack */
     indicators: string[];
     /** Optional: file must contain this text to confirm */
-    indicatorContent?: { file: string; contains: string };
+    indicatorContent?: Record<string, string>;
     /** Command to run (bin will be auto-resolved if local) */
     command: string;
     /** Alternate commands tried in order if the primary fails with ENOENT */
@@ -223,14 +223,15 @@ const STACK_CHECKERS: StackChecker[] = [
     {
         stack: "Python (mypy)",
         indicators: ["mypy.ini", ".mypy.ini", "pyproject.toml"],
-        indicatorContent: { file: "pyproject.toml", contains: "[tool.mypy]" },
+        indicatorContent: { "pyproject.toml": "[tool.mypy]" },
         command: "mypy . --ignore-missing-imports",
         fallbacks: ["python -m mypy . --ignore-missing-imports", "python3 -m mypy . --ignore-missing-imports"],
         parseOutput: parseMypyFlake8,
     },
     {
         stack: "Python (flake8)",
-        indicators: ["setup.cfg", ".flake8", "tox.ini", "requirements.txt", "pyproject.toml", "setup.py"],
+        indicators: ["setup.cfg", ".flake8", "tox.ini"],
+        indicatorContent: { "setup.cfg": "[flake8]", "tox.ini": "[flake8]" },
         command: "flake8 .",
         fallbacks: ["python -m flake8 .", "python3 -m flake8 ."],
         parseOutput: parseMypyFlake8,
@@ -294,21 +295,13 @@ async function executeCommand(command: string, cwd: string, timeout: number): Pr
 function detectApplicableCheckers(projectPath: string): StackChecker[] {
     const applicable: StackChecker[] = [];
     for (const checker of STACK_CHECKERS) {
-        const indicatorFound = checker.indicators.some((file) =>
-            fs.existsSync(path.join(projectPath, file))
-        );
-        if (!indicatorFound) continue;
-
-        // Optional content check
-        if (checker.indicatorContent) {
-            const { file, contains } = checker.indicatorContent;
-            try {
-                const content = fs.readFileSync(path.join(projectPath, file), "utf-8");
-                if (!content.includes(contains)) continue;
-            } catch { continue; }
-        }
-
-        applicable.push(checker);
+        if (checker.indicators.some(file => {
+            const location = path.join(projectPath, file);
+            const contains = checker.indicatorContent?.[file];
+            if (!contains) return fs.existsSync(location);
+            try { return fs.readFileSync(location, "utf-8").includes(contains); }
+            catch { return false; }
+        })) applicable.push(checker);
     }
     return applicable;
 }

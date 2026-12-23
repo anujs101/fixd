@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { sessionInteraction } from "./session-interaction.js";
 import { contextBytes as estimatedContextBytes, contextLimit, redactContext } from "./context-budget.js";
 import { randomUUID } from "node:crypto";
-import { BudgetExceeded, consumeBudget, event, remainingMs, requestDeadline } from "./session-budget.js";
+import { BudgetExceeded, consumeBudget, event, modelRequestTimeout, remainingMs, requestDeadline } from "./session-budget.js";
 // ─── Endpoint-based LLM client ────────────────────────────────────────────────
 // Routes every LLM call through the endpoint abstraction layer. No hardcoded
 // providers. No hardcoded base URLs. Every request goes to whichever endpoint
@@ -152,7 +152,7 @@ async function fetchWithRetry(
     for (let attempt = 1; ; attempt++) {
         consumeBudget({ inputTokensReserved: contextBytes, outputTokensReserved: payload.max_tokens ?? 4096,
             retries: attempt === 1 ? 0 : 1 });
-        const deadline = requestDeadline(timeoutMs);
+        const deadline = requestDeadline(timeoutMs ?? modelRequestTimeout());
         const signal = cancellation ? AbortSignal.any([deadline, cancellation]) : deadline;
         const started = Date.now();
         let res: Response | undefined;
@@ -197,14 +197,19 @@ function invalidResponse({ route, signal, requestId, res }: ProviderResponse): P
     return new ProviderError(kind, route);
 }
 
-async function boundedResponse(response: Response, limit: number) {
-    const reader = response.body?.getReader();
+async function boundedResponse({ res, signal }: ProviderResponse, limit: number) {
+    const reader = res.body?.getReader();
     if (!reader) throw new Error("Response body unavailable");
     const chunks: Uint8Array[] = [];
     let size = 0;
+    // Some transports deliver headers but leave the response stream open past the deadline.
+    const cancel = () => { void reader.cancel(signal.reason).catch(() => {}); };
+    signal.addEventListener("abort", cancel, { once: true });
     try {
         for (;;) {
+            signal.throwIfAborted();
             const { done, value } = await reader.read();
+            signal.throwIfAborted();
             if (done) break;
             size += value.byteLength;
             if (size > limit) throw new Error("Provider response too large");
@@ -215,12 +220,13 @@ async function boundedResponse(response: Response, limit: number) {
         void reader.cancel().catch(() => {});
         throw error;
     } finally {
+        signal.removeEventListener("abort", cancel);
         reader.releaseLock();
     }
 }
 
 async function readCompletion(response: ProviderResponse, keepTruncatedUsage = false) {
-    const consume = keepTruncatedUsage ? boundedResponse(response.res, 1024 * 1024) : response.res.json();
+    const consume = boundedResponse(response, keepTruncatedUsage ? 1024 * 1024 : Infinity);
     const data = await consume.catch(() => { throw invalidResponse(response); });
     const choice = data?.choices?.[0];
     const content = choice?.message?.content;

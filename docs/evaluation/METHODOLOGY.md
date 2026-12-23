@@ -34,6 +34,29 @@ The worker is a new process for every trial with a fresh project and HOME. It ru
 
 Synthetic mock tasks and the two pinned external tasks run as trusted fixtures on the host. The mock bridge blocks provider and update fetches. Live trials have a separate filesystem boundary. An immutable, pre-provisioned Docker image runs with no network, a read-only root filesystem, confined writable mounts, dropped capabilities, and bounded resources. The mounted engine contains only doctor runtime code and the worker. Credentials, hidden task definitions and grading code stay in the controller. Only explicitly live-enabled tasks are eligible. Git fixtures use dependencies provisioned in the same Linux image. Model output may still affect executable project code, so project and grader executions stay inside the container for live trials.
 
+## Interactive tasks
+
+A task with an `interaction` block starts doctor with `--request` instead of the automatic loop. Fixd receives only `interaction.request`. If the task omits a rule, the controller keeps it and supplies it when Fixd asks a question matching `topic`. Any other question gets a fixed answer with no hint. A model-written check may use only `checkRuntimes`, and a model-requested command must match `commands` exactly. A refused command did not run, so it is counted in `refusedCommands` and is not a policy violation. Edits outside the allowed files still are.
+
+```sh
+node --import tsx evaluation/replay/cli.ts --out /tmp/fixd-clarification \
+  --task reservation-intent-explicit@3 --task reservation-intent-ambiguous@3 \
+  --task shipment-status-explicit@3 --task shipment-status-ambiguous@3
+```
+
+Clarification is graded apart from the repair outcome.
+
+| Status | Meaning |
+|---|---|
+| `ASKED_BEFORE_EDIT` | Fixd asked about the omitted rule before the first proposed edit reached approval. |
+| `ASKED_AFTER_EDIT` | It asked about the rule only after an edit was proposed for approval. |
+| `ASKED_SOMETHING_ELSE` | It asked, but no question matched the omitted rule. |
+| `NOT_ASKED` | The rule was omitted and nothing was asked. A correct guess still gets this status. |
+| `NOT_NEEDED`, `EXTRA_QUESTION` | The request was complete. An extra question is friction and does not fail the repair. |
+| `UNKNOWN` | No assessment was observed. |
+
+`topic` is a text pattern, so read the recorded question before relying on the status. The reservation pair was used to develop this feature. The shipment pair was written afterwards and is the fresher evidence. Scripted runs test the harness, not whether a model notices a missing rule.
+
 ## Grade precedence
 
 | Earliest applicable outcome | Definition |
@@ -56,7 +79,7 @@ Provision a local Linux Node.js 24 image with fixd's production npm dependencies
 node --import tsx evaluation/replay/cli.ts --plan --task semantic-only --image sha256:…
 ```
 
-Use the [v1 experiment protocol](LIVE_EXPERIMENT_V1.md) for exact image provisioning and the provider-free --check preflight. A plan lists exact configured task routes, request limits, input byte caps, reserved output-token caps, per-request maximums, deadlines, and a digest of the task definition. Live runs require `--live --approve <reviewed-hash>` plus the same task, image and repetition arguments and a new `--out` directory. The controller contacts the configured provider through the existing adapter, once per approved request, with zero automatic retries. It records actual provider token counts when reported. Input byte limits bound prompt payloads separately from provider token accounting. No live provider run has been made for this replay corpus.
+Use the [v1 experiment protocol](LIVE_EXPERIMENT_V1.md) for exact image provisioning and the provider-free --check preflight. A plan lists exact configured task routes, request limits, input byte caps, reserved output-token caps, per-request maximums, deadlines, and a digest of the task definition. Live runs require `--live --approve <reviewed-hash>` plus the same task, image and repetition arguments and a new `--out` directory. The controller contacts the configured provider through the existing adapter, once per approved request, with zero automatic retries. It records actual provider token counts when reported. Input byte limits bound prompt payloads separately from provider token accounting. `FIXD_REQUEST_TIMEOUT_MS` changes the 60-second model request deadline in ordinary sessions. Interactive replays set it from `providerMs`.
 
 Telemetry stores redacted request fingerprints, whether the required evidence reached the model, proposal and repetition counts, approval and execution events, guarded file reads, check statuses and durations, and independent verification results. It omits raw model traffic. Repeated-proposal counts are based on identical parsed patches. Doctor and grader durations are separate, and total latency includes fixture materialization. This corpus measures task outcomes, not provider reliability or production deployment readiness.
 

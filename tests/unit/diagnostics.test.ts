@@ -52,6 +52,17 @@ describe("diagnostics engine", () => {
     expect(state.calls).toEqual([]);
   });
 
+  test("Python manifests select only the linters they configure", async () => {
+    writeFileSync(join(tmpDir, "pyproject.toml"), "[project]\nname = 'fixture'\n");
+    writeFileSync(join(tmpDir, "tox.ini"), "[testenv]\ncommands = python -m unittest\n");
+    expect(await runDiagnostics(tmpDir)).toMatchObject([{ status: "not-applicable" }]);
+    expect(state.calls).toEqual([]);
+
+    writeFileSync(join(tmpDir, "mypy.ini"), "[mypy]\n");
+    writeFileSync(join(tmpDir, "tox.ini"), "[flake8]\nmax-line-length = 100\n");
+    expect(await runDiagnostics(tmpDir)).toMatchObject([{ stack: "Python (mypy)" }, { stack: "Python (flake8)" }]);
+  });
+
   test(".eslintrc.json includes ESLint checker", async () => {
     writeFileSync(join(tmpDir, ".eslintrc.json"), "{}", "utf-8");
     setCommand(eslint, "[]");

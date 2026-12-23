@@ -284,6 +284,23 @@ describe("route-aware failures", () => {
     expect(dispatched).toHaveBeenCalledTimes(1);
   });
 
+  test("the provider deadline cancels a body left open after headers", async () => {
+    const { replayCompletion } = await import("../../cli/lib/llm.js");
+    const controller = new AbortController();
+    const deadline = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+    const cancel = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(new ReadableStream({ cancel }))));
+    try {
+      const completion = replayCompletion([{ role: "user", content: "fixture" }], "diagnose",
+        { endpoint: makeTestEndpoint(), model: "repair-model" }, 16, 5000, () => {}, undefined,
+        () => setImmediate(() => controller.abort(new DOMException("Expired", "TimeoutError"))));
+      await expect(completion).rejects.toMatchObject({ kind: "timeout" });
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      deadline.mockRestore();
+    }
+  });
+
   test.each([new Response("not-json"), jsonResponse({ unexpected: true })])(
     "a malformed successful response is reported on the configured route without retry",
     async response => {

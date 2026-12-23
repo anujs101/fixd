@@ -10,7 +10,7 @@ const outcome = one("FIXED", "PARTIALLY_FIXED", "NO_CHANGE", "REGRESSION", "INCO
 const counters = { modelCalls: count, toolCalls: count, repairs: count, retries: count, inputTokensReserved: count, outputTokensReserved: count };
 const termination = one("returned", "error", "cancelled", "budget:elapsedMs",
     ...Object.keys(counters).map(key => "budget:" + key));
-const op = one("edit", "create", "delete", "rename", "append", "prepend", "command");
+const op = one("edit", "create", "delete", "rename", "append", "prepend", "command", "requirement-check");
 const check = { check: identifier, status, errors: count, warnings: count, durationMs: count };
 const schemas: Record<string, Record<string, (value: unknown) => boolean>> = {
     counters,
@@ -39,6 +39,7 @@ const schemas: Record<string, Record<string, (value: unknown) => boolean>> = {
     "model-stage": { requestId: uuid, stage: one("dispatch", "headers", "response", "failure"),
         failure: one("authentication", "rate-limit", "timeout", "cancelled", "network", "unavailable", "rejected", "invalid-response"),
         status: count },
+    clarification: { stage: one("clear", "asked", "answered", "declined", "unassessed") },
     "budget-stop": { termination },
 };
 

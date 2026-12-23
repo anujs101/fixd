@@ -325,7 +325,7 @@ directly.
   misconfigured → genuinely untyped) that exists specifically to stop the LLM from writing throwaway
   `.d.ts` stub files when a real fix (installing `@types/x` or fixing `tsconfig.json`) is available.
   This is also explicitly codified as a system-prompt rule (`characters/agent.character.json` rule
-  14: "Never write custom .d.ts stub files as a workaround").
+  15: "Never write custom .d.ts stub files as a workaround").
 - `prisma`'s pooled-connection warning duplicates logic that also exists in `src/actions/fixEnv.ts`
   (function `fixPrismaDirectUrl`, still present and exported, but its *detection* counterpart is
   commented out of `detectIssues()` — see the `// NOTE: PRISMA_POOLED_WITHOUT_DIRECT_URL →
@@ -558,8 +558,18 @@ USER: --- CURRENT FILE STATE --- ...
       [Working directory: /path/to/project]
 
       fix the environment issue
-      FORMAT: Output ONLY <<<EDIT: .env>>> patch markers. Zero prose.
+      To fix the database URL issue, edit .env or prisma/schema.prisma.
+      Return the complete edit as patch markers, or commands in a ```bash block, then one sentence on what changed.
 ```
+
+**Clarification before editing**: `cli/lib/clarification.ts` makes a separate model call before the
+first edit of a chat repair, a `--request` repair, or an automatic repair in which only behavior checks
+fail. The model lists the situations the fix can affect and the source that settles each one. If a
+product decision is missing it returns one question with two to four observable outcomes. No file
+changes until the user answers, and a blank answer stops the repair. The answer reaches the repair
+prompt under `CONFIRMED REQUIREMENTS`, and an approved check of that answer joins verification, so
+passing project tests alone cannot produce `FIXED`. A reply that lists an undecided result and
+proceeds anyway is sent back. If the assessment stays unusable, fixd warns and continues.
 
 **What the LLM knows**: exactly what's in this assembled text — checker output (root causes only,
 not the full error list, per §7), file contents fixd chose to include, its own conversation history

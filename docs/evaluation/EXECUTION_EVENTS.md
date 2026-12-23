@@ -10,6 +10,7 @@ The replay controller writes one mode-0600 JSONL file per trial in its private o
 | worker-event | Controller session, increasing controller sequence and monotonic elapsed milliseconds, plus worker sequence and schema-filtered event. Worker events may carry a worker session and a separate worker-monotonic offset. A telemetry-loss record marks capped evidence and invalidates complete grading. |
 | request-reserved | Controller request UUID and worker request ordinal, route task, byte and estimated input reservation, and output reservation. |
 | request-dispatched, response-headers, request-finished | Controller request UUID. Completion includes returned flag, elapsed milliseconds, typed failure and nullable input, output and cached usage. A reservation can outlive a cancelled or incomplete response. |
+| assessment, clarification-question | Interactive tasks only. The assessment decision and number of undecided results, then the redacted question, its options and whether it matched the omitted rule. |
 | independent-check | Clean, faulty or final side, check ID, status, duration and whether the expected failure marker was observed. |
 | recovered-journal | Available after worker interruption. Journal status and entry count with an optional transaction UUID. |
 | termination | Worker returned, deadline, cancellation, provider failure, transport failure, telemetry fault, budget refusal or transaction failure. |
@@ -23,6 +24,7 @@ Reservations and tool or repair consumption emit cumulative counter snapshots. A
 | Layer | Codes and observations |
 |---|---|
 | Provider and response | Authentication, rate-limit, timeout, cancelled, network, unavailable, rejected and invalid-response. A truncated or over-reservation completion is withheld under model output limit. |
+| Clarification | clear, asked, answered, declined and unassessed. Recorded before the first patch stage of a repair. declined means the user left a product decision open and nothing was edited. unassessed means no usable assessment was returned. Worker events exclude question and answer text. |
 | Proposal | Parse accepted, no-action or malformed-patch. Runtime invalidity is recorded at validate. A marker-free response contains no actionable patch. |
 | Policy and approval | Policy accepted or policy-rejection, and an explicit approval decision. A denied proposal never counts as an executed action. |
 | Preconditions and I/O | stale-state identifies a changed approval snapshot. search-mismatch identifies an unmatched or ambiguous compatibility SEARCH. permission distinguishes EACCES, EPERM and EROFS from general filesystem errors. |

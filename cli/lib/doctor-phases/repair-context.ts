@@ -137,10 +137,13 @@ export function collectRepairContext(root: string, checks: CheckRun[]): string[]
     for (const check of failed) {
         for (const diagnostic of check.diagnostics) {
             if (diagnostic.severity !== "error") continue;
-            for (const match of diagnostic.raw.matchAll(/(?:file:\/\/)?[^\s"'()<>]+?\.(?:[cm]?[jt]sx?|json|html|py)(?=[:(]\d|[\s)]|$)/g)) {
+            for (const match of diagnostic.raw.matchAll(/(?:file:\/\/)?[^\s"'()<>]+?\.(?:[cm]?[jt]sx?|json|html|py|go|rs|rb)(?=[:(]\d|[\s)]|$)/g)) {
                 if (match[0].startsWith("node:")) continue;
                 const line = /^[:(](\d+)/.exec(diagnostic.raw.slice(match.index + match[0].length));
                 add(match[0], "diagnostic output", 0, line ? Number(line[1]) : undefined);
+            }
+            for (const [, file, line] of diagnostic.raw.matchAll(/\bFile "([^"\r\n]+\.py)", line (\d+)/g)) {
+                add(file, "Python traceback", 0, Number(line));
             }
         }
         for (const arg of check.contextArguments ?? []) {
@@ -162,6 +165,7 @@ export function collectRepairContext(root: string, checks: CheckRun[]): string[]
         if (!block) continue;
         blocks.push(block);
         remaining -= Buffer.byteLength(block) + 2;
+        if (item.file.endsWith("_test.go")) add(item.file.replace(/_test\.go$/, ".go"), `implementation beside ${item.file}`, item.depth + 1);
         if (item.depth < 2) for (const reference of references(content)) resolveReference(item, reference);
     }
     return blocks;

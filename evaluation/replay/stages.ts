@@ -35,6 +35,27 @@ export function observeSourceBlocks(task: Task, userPrompt: string) {
     return { declared, unclassified: sourceBlocks.size - declared.length };
 }
 
+export type ClarificationStatus = "ASKED_BEFORE_EDIT" | "ASKED_AFTER_EDIT" | "ASKED_SOMETHING_ELSE" | "NOT_ASKED" |
+    "NOT_NEEDED" | "EXTRA_QUESTION" | "UNKNOWN";
+
+/** Graded apart from the repair. A correct guess is still NOT_ASKED, and an extra question does not fail a repair. */
+export function gradeClarification(task: Task, worker?: Pick<Awaited<ReturnType<typeof runWorker>>, "trace" | "questions">) {
+    if (!task.interaction) return null;
+    const trace = worker?.trace ?? [];
+    const questions = worker?.questions ?? [];
+    const stages = trace.filter(row => row.kind === "clarification").map(row => row.stage);
+    const asked = trace.flatMap((row, index) => row.kind === "clarification" && row.stage === "asked" ? [index] : []);
+    const edit = trace.findIndex(row => row.kind === "patch-approval");
+    const relevant = questions.findIndex(row => row.aboutMissingRule);
+    const status: ClarificationStatus = !worker || !stages.length ? "UNKNOWN"
+        : !task.interaction.missing ? (questions.length ? "EXTRA_QUESTION" : "NOT_NEEDED")
+        : relevant < 0 ? (questions.length ? "ASKED_SOMETHING_ELSE" : "NOT_ASKED")
+        : edit < 0 || asked[relevant] < edit ? "ASKED_BEFORE_EDIT" : "ASKED_AFTER_EDIT";
+    const verified = trace.findLast(row => row.kind === "semantic-check" && row.check === "confirmed-requirement");
+    return { status, ruleOmitted: !!task.interaction.missing, questions, unassessed: stages.includes("unassessed"),
+        requirementCheck: verified?.status ?? "none" };
+}
+
 type SummaryInput = {
     task: Task; worker?: Awaited<ReturnType<typeof runWorker>>;
     valid: boolean; after: Observation[]; repairAttempted: boolean;
@@ -66,6 +87,7 @@ export function summarizeStages({
     const anyRequiredFailed = required.some(check => check.status === "failed");
 
     return {
+        clarification: gradeClarification(task, worker),
         detection: {
             status: valid && observed.size === task.evidence.length && semanticFailures.size ? "OBSERVED" : "UNKNOWN",
             markersObserved: observed.size, markersExpected: task.evidence.length,

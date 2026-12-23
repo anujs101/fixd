@@ -40,6 +40,9 @@ function printHelp() {
         `    ${chalk.cyan("fixd doctor")}          ${chalk.dim("diagnose + fix your broken project")}`
     );
     console.log(
+        `    ${chalk.cyan('fixd doctor --request "..."')}   ${chalk.dim("repair to requirements you state, instead of the automatic loop")}`
+    );
+    console.log(
         `    ${chalk.cyan("fixd doctor --fast")}   ${chalk.dim("single-agent mode (faster, no parallel sub-agents)")}`
     );
     console.log(
@@ -205,9 +208,9 @@ async function launchUndo() {
     await runUndo();
 }
 
-async function runDoctor(fast = false, plan = false, semanticChecks = false) {
+async function runDoctor(fast = false, plan = false, semanticChecks = false, request?: string) {
     const { runDoctor: _runDoctor } = await import("./doctor.js");
-    await _runDoctor(undefined, fast, plan, { semanticChecks });
+    await _runDoctor(undefined, fast, plan, { semanticChecks, request });
 }
 
 async function runInit(useDefaults = false) {
@@ -273,7 +276,13 @@ async function main() {
                 await runDoctor(false, true);
                 break;
             }
-            await runDoctor(flags.includes("--fast"), false, flags.includes("--semantic-checks"));
+            const at = flags.indexOf("--request");
+            const request = at < 0 ? undefined : flags[at + 1]?.trim();
+            if (at >= 0 && (!request || request.startsWith("--"))) {
+                error('Describe the repair after --request, for example: fixd doctor --request "Fix the login redirect"');
+                process.exit(1);
+            }
+            await runDoctor(flags.includes("--fast"), false, flags.includes("--semantic-checks"), request);
             break;
         }
         case "init": {

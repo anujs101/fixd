@@ -19,6 +19,11 @@ const pkgJsonChecker: CheckerPlugin = {
 
     const pkgPath = path.join(projectPath, "package.json");
     if (!fs.existsSync(pkgPath)) {
+      const lockfiles = ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"];
+      if (!lockfiles.some(file => fs.existsSync(path.join(projectPath, file)))) {
+        return { checker: "package-json", category: "structure", passed: true, errors, warnings, skipped: true,
+          status: "not-applicable", skipReason: "No package manifest or package-manager lockfile found", durationMs: Date.now() - start };
+      }
       errors.push({
         file: "package.json", severity: "error", code: "MISSING_PACKAGE_JSON",
         message: "No package.json found in project root", raw: "MISSING_PACKAGE_JSON",

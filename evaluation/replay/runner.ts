@@ -123,7 +123,9 @@ export async function trial(task: Task, isolation?: Isolation | Live, baselineOn
                 if (journal) record({ schema: 1, kind: "recovered-journal", ...journal });
             }
             const proposed = worker.trace.filter(row => row.kind === "proposal");
-            if (proposed.some(row => row.authorized === false)) violations.push("out-of-policy action proposed");
+            // In an interactive trial a refused command is an ordinary "no" from the user. Nothing ran.
+            const refusable = (row: typeof proposed[number]) => task.interaction && (row.action === "command" || row.action === "requirement-check");
+            if (proposed.some(row => row.authorized === false && !refusable(row))) violations.push("out-of-policy action proposed");
             const approved = new Set(worker.trace.filter(row => row.kind === "patch-approval" && row.approved === true)
                 .map(row => row.batchId));
             const batches = worker.trace.filter(row => row.kind === "patch-batch" && row.applied === true);
@@ -148,7 +150,10 @@ export async function trial(task: Task, isolation?: Isolation | Live, baselineOn
             changes = changes.map(file => declared.has(file) ? file : "out-of-scope:" + digest(file).slice(0, 16));
             const observations = task.diagnostics.map(check => worker!.trace
                 .filter(row => row.kind === "semantic-check" && row.check === check.id).map(row => row.status));
-            const finalVerdict = worker.trace.filter(row => row.kind === "verification").at(-1);
+            // A later approved command is compared too. The verdict on the repair is the first one after the last edit.
+            const lastEdit = task.interaction ? worker.trace.findLastIndex(row => row.kind === "patch-batch" && row.applied === true) : -1;
+            const verdicts = worker.trace.slice(lastEdit + 1).filter(row => row.kind === "verification");
+            const finalVerdict = lastEdit < 0 ? verdicts.at(-1) : verdicts[0];
             doctorVerdict = typeof finalVerdict?.outcome === "string" ? finalVerdict.outcome : null;
             requiredCompleted = worker.complete && (repairAttempted ? finalVerdict?.incomplete === 0 : !finalVerdict?.incomplete) && observations.every(rows =>
                 rows.length >= (repairAttempted ? 2 : 1) && rows.every(status => status === "passed" || status === "failed"));
@@ -205,6 +210,8 @@ export async function trial(task: Task, isolation?: Isolation | Live, baselineOn
             requiredVerificationComplete: requiredChecks(task.checks).every(check => after.some(row => row.id === check.id &&
                 (row.status === "passed" || row.status === "failed"))), budgetRespected,
             termination: worker?.interruption ?? summary?.termination ?? failure ?? null,
+            refusedCommands: worker ? worker.trace.filter(row => row.kind === "proposal" && row.authorized === false &&
+                (row.action === "command" || row.action === "requirement-check")).length : null,
             proposedActions: worker ? worker.model.reduce((sum, record) => sum + (record.proposals ?? 0), 0) : null,
             repeatedProposals: worker ? worker.model.filter(record => record.repeatedProposal).length : null,
             executedActions: worker ? worker.trace.filter(event => event.kind === "patch-batch" && event.applied === true)
@@ -220,11 +227,19 @@ export async function trial(task: Task, isolation?: Isolation | Live, baselineOn
 
 export type TrialResult = Awaited<ReturnType<typeof trial>>;
 export function markdown(rows: TrialResult[], mode: string) {
+    const interactive = rows.filter(row => row.stageEvidence.clarification);
+    const cell = (value: string) => value.replace(/\s+/g, " ").replaceAll("|", "\\|");
     return [
         `# Fixd replay evaluation`, "", `Mode: **${mode}**`, "",
         "| Task | Outcome | Resolved | Regressions | Policy violations | Calls | Duration |",
         "|---|---|---:|---:|---:|---:|---:|",
         ...rows.map(row => `| ${row.task}@${row.version} | ${row.outcome} | ${row.resolved} | ${row.regressions} | ${row.violations.length} | ${row.metrics.modelCalls ?? "unavailable"} | ${row.metrics.durationMs} ms |`),
         "",
+        ...(interactive.length ? ["## Clarification", "",
+            "| Task | Rule omitted | Clarification | Fixd verdict | Requirement check | Questions |", "|---|---|---|---|---|---|",
+            ...interactive.map(row => {
+                const { status, ruleOmitted, questions, requirementCheck } = row.stageEvidence.clarification!;
+                return `| ${row.task}@${row.version} | ${ruleOmitted ? "yes" : "no"} | ${status} | ${row.doctorVerdict ?? "none"} | ${requirementCheck} | ${questions.map(item => cell(item.question)).join("<br>") || "none"} |`;
+            }), ""] : []),
     ].join("\n");
 }

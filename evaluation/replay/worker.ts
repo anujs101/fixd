@@ -12,7 +12,9 @@ export const TASK_NAMES = ["classify", "explain", "generate", "diagnose", "chat"
 const endpoint = "https://fixd-eval.invalid";
 const emit = (record: object) => process.stdout.write(FRAME + JSON.stringify(record) + "\n");
 
-export type WorkerSettings = { project: string; approve: boolean; allowed: string[] };
+export type WorkerSettings = { project: string; approve: boolean; allowed: string[];
+    /** The missing rule stays with the controller until Fixd asks for it. */
+    interaction?: { request: string; commands: string[][]; checkRuntimes: string[] } };
 export type Trace = EvidenceEvent;
 
 async function main() {
@@ -58,16 +60,24 @@ async function main() {
             emit({ kind: "telemetry", sequence: ++sequence, event: sanitized });
         };
         const allowed = new Set(settings.allowed);
+        const { interaction } = settings;
         await withSessionInteraction({
             signal: cancellation.signal,
             commandHome: os.homedir(),
             async confirm(question) {
                 const setup = question.startsWith("Trust this checkout") || question.startsWith("Allow these project commands");
-                const approved = setup || (question.startsWith("apply these ") && settings.approve);
+                const approved = setup || (question.startsWith("apply these ") && settings.approve) ||
+                    // An interactive turn approves edits one at a time. Commands were already limited by allowCommand.
+                    interaction !== undefined && (question === "apply this change?" ? settings.approve : question === "run this executable with these arguments?");
                 add({ kind: "confirmation", category: setup ? "setup" : "action", approved });
                 return approved;
             },
-            async prompt() { return "exit"; },
+            async prompt(question) {
+                if (!interaction || question === "you") return "exit";
+                emit({ kind: "question", question });
+                const { answer } = await receive();
+                return typeof answer === "string" ? answer : "exit";
+            },
             allowPatch(operations) {
                 const authorized = operations.every(operation => operation.files.every(file => allowed.has(file)));
                 for (const operation of operations) {
@@ -75,13 +85,17 @@ async function main() {
                 }
                 return authorized;
             },
-            allowCommand() {
-                add({ kind: "proposal", action: "command", authorized: false });
-                return false;
+            allowCommand(executable, args, purpose) {
+                const argv = JSON.stringify([executable, ...args]);
+                const authorized = interaction !== undefined && (purpose === "requirement-check"
+                    ? interaction.checkRuntimes.includes(executable)
+                    : interaction.commands.some(command => JSON.stringify(command) === argv));
+                add({ kind: "proposal", action: purpose ?? "command", authorized });
+                return authorized;
             },
             fileRead() {},
             observe: add,
-        }, () => runDoctor(root, true, false, { semanticChecks: true }));
+        }, () => runDoctor(root, true, false, { semanticChecks: true, request: interaction?.request }));
         emit({ kind: "done", sequence });
     } finally {
         input.close();

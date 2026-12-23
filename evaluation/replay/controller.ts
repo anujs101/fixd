@@ -6,6 +6,7 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { ASSESSMENT_HEADING, parseAssessment } from "../../cli/lib/clarification.js";
 import { redactContext } from "../../cli/lib/context-budget.js";
 import type { Endpoint, TaskName } from "../../cli/lib/endpoints.js";
 import { ProviderError, replayCompletion, type Message } from "../../cli/lib/llm.js";
@@ -26,6 +27,11 @@ export type ModelRecord = { task: string; requestHash: string; requestBytes: num
     endpoint: string | null; provider: string | null; requestedModel: string | null; reportedModel: string | null;
     inputTokens: number | null; outputTokens: number | null; cachedTokens: number | null;
     durationMs: number; failure: string | null; dispatched: boolean; returned: boolean; retryCount: number | null };
+
+/** What Fixd asked, in its own words, and whether it was about the rule the request left out. */
+export type AskedQuestion = { question: string; options: string[]; aboutMissingRule: boolean };
+/** The simulated user knows only the missing rule. Anything else gets this answer, so it cannot leak a hint. */
+export const NO_PREFERENCE = "I have no extra rule for that. Stay within my request.";
 
 export const imageId = /^sha256:[a-f0-9]{64}$/;
 export function containerArgs(image: string, workspace: string, project: string, name?: string) {
@@ -118,6 +124,15 @@ export async function prepareRuntime(directory: string) {
 
 export function fixtureReply(task: Task, messages: Message[]) {
     const latest = [...messages].reverse().find(message => message.role === "user")?.content ?? "";
+    const { interaction } = task;
+    if (latest.includes(ASSESSMENT_HEADING)) {
+        const scripted = interaction?.missing && interaction.scripted;
+        if (!scripted) return '{"decision":"proceed"}';
+        return JSON.stringify(latest.includes(interaction.missing!.rule) ? { decision: "proceed", check: scripted.check }
+            : { decision: "ask", question: scripted.question, options: scripted.options });
+    }
+    if (interaction) return latest.includes(interaction.request) && !latest.includes("[Fix Outcome:") &&
+        task.evidence.every(marker => latest.includes(marker)) ? task.model.fixtureResponse : "Done.";
     return latest.includes("FRESH DIAGNOSTIC PASS") && task.evidence.every(marker => latest.includes(marker))
         ? task.model.fixtureResponse : "NO ISSUES FOUND";
 }
@@ -141,6 +156,8 @@ export async function runWorker(task: Task, workspace: string, project: string, 
     const model: ModelRecord[] = [];
     const trace: Trace[] = [];
     const proposals = new Set<string>();
+    const questions: AskedQuestion[] = [];
+    let pendingQuestion: { question: string; options: string[] } | undefined;
     const session = randomUUID();
     let evidenceSequence = 0;
     const started = performance.now();
@@ -148,12 +165,16 @@ export async function runWorker(task: Task, workspace: string, project: string, 
         sequence: ++evidenceSequence, elapsedMs: Math.round(performance.now() - started) });
     const refusals: string[] = [];
     const name = isolation ? "fixd-eval-" + randomUUID() : undefined;
-    const settings: WorkerSettings = { project: isolation ? containerProject(task) : project, approve: task.execution.approve, allowed: task.allowed };
+    const settings: WorkerSettings = { project: isolation ? containerProject(task) : project, approve: task.execution.approve, allowed: task.allowed,
+        ...(task.interaction && { interaction: { request: task.interaction.request, commands: task.interaction.commands,
+            checkRuntimes: task.interaction.checkRuntimes } }) };
     const limits = {
         FIXD_CONTEXT_DOCS: "off",
         ...(task.version >= 2 ? { FIXD_METER_DIAGNOSTICS: "1" } : {}),
         ...(task.budgets.toolMs ? { FIXD_TOOL_TIMEOUT_MS: String(task.budgets.toolMs) } : {}),
         ...(task.version === 1 && task.id === "missing-dependency" ? { FIXD_REPLAY_PRISMA_V1: "1" } : {}),
+        // The controller enforces the provider deadline, so the worker must not give up first.
+        ...(task.interaction && task.budgets.providerMs ? { FIXD_REQUEST_TIMEOUT_MS: String(task.budgets.providerMs + 5000) } : {}),
         FIXD_BUDGET_ELAPSED_MS: String(task.budgets.timeoutMs),
         FIXD_BUDGET_MODEL_CALLS: String(task.budgets.requests),
         FIXD_BUDGET_REPAIRS: String(task.budgets.repairs),
@@ -230,6 +251,20 @@ export async function runWorker(task: Task, workspace: string, project: string, 
                 continue;
             }
             if (event.kind === "worker-error") { transportError = true; continue; }
+            if (event.kind === "question") {
+                if (!task.interaction || typeof event.question !== "string" || questions.length >= 12)
+                    throw new Error("Unexpected worker question");
+                const secret = routes?.diagnose.endpoint.apiKey;
+                const options = pendingQuestion && pendingQuestion.question === event.question ? pendingQuestion.options : [];
+                const asked = { question: redactContext(event.question, secret).slice(0, 500),
+                    options: options.map(option => redactContext(option, secret)) };
+                const { missing } = task.interaction;
+                const aboutMissingRule = !!missing && new RegExp(missing.topic, "i").test([asked.question, ...asked.options].join("\n"));
+                questions.push({ ...asked, aboutMissingRule });
+                persist({ kind: "clarification-question", ...asked, aboutMissingRule });
+                child.stdin.write(JSON.stringify({ answer: aboutMissingRule ? missing!.rule : NO_PREFERENCE }) + "\n");
+                continue;
+            }
             if (event.kind !== "request" || event.requestNumber !== ++requestNumber)
                 throw new Error("Invalid worker message");
             if (cancellation.signal.aborted) continue;
@@ -247,7 +282,9 @@ export async function runWorker(task: Task, workspace: string, project: string, 
             const latestUser = [...safe].reverse().find(message => message.role === "user")?.content ?? "";
             const bytes = Buffer.byteLength(JSON.stringify(safe));
             const estimate = Math.ceil(bytes / 3) + 16 * messages.length;
-            const repairPrompt = latestUser.includes("FRESH DIAGNOSTIC PASS");
+            const assessing = latestUser.includes(ASSESSMENT_HEADING);
+            const repairPrompt = latestUser.includes("FRESH DIAGNOSTIC PASS") || task.interaction !== undefined && !assessing &&
+                taskName !== "classify" && latestUser.includes(task.interaction.request);
             const correctivePrompt = repairPrompt && /Previous (?:patch (?:refused \(|failed verification\.)|response contained no usable file edit\.)/.test(latestUser);
             if (!Number.isSafeInteger(event.maxOutput) || event.maxOutput < 16) throw new Error("Invalid output reservation");
             const cap = Math.min(event.maxOutput, task.model.maxOutput, task.budgets.outputTokens - outputReserved);
@@ -304,6 +341,12 @@ export async function runWorker(task: Task, workspace: string, project: string, 
                     row.repeatedProposal = proposals.has(identity);
                     proposals.add(identity);
                 }
+                if (task.interaction && assessing) {
+                    const assessment = parseAssessment(result.text);
+                    pendingQuestion = assessment.decision === "ask" ? assessment : undefined;
+                    persist({ kind: "assessment", requestId, decision: assessment.decision,
+                        undecided: assessment.decision === "proceed" ? assessment.undecided.length : null });
+                }
                 const delivery = JSON.stringify({ text: result.text }) + "\n";
                 if (cancellation.signal.aborted || performance.now() - requestStart >= providerMs) {
                     row.failure = cancellation.signal.aborted ? "cancelled" : "timeout";
@@ -346,6 +389,6 @@ export async function runWorker(task: Task, workspace: string, project: string, 
             : budgetStop?.termination ?? (terminal.termination === "returned" ? null : terminal.termination));
     persist({ kind: "termination", reason: interruption ?? "returned" });
     const counters = trace.findLast(row => row.kind === "counters");
-    return { trace, model, inputBytes, inputTokensEstimated, outputReserved, counters: terminal ?? counters,
+    return { trace, model, questions, inputBytes, inputTokensEstimated, outputReserved, counters: terminal ?? counters,
         complete: interruption === null, refusals, timedOut, cancelled, interruption };
 }

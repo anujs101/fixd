@@ -48,6 +48,7 @@ bun build --compile --outfile fixd --define "FIXD_BUILD_VERSION:'0.3.0'" cli/ind
 | Command | Description |
 |---|---|
 | `fixd doctor` | Full diagnostic pipeline with checker plugins + repair loop |
+| `fixd doctor --request "..."` | Repair to requirements you state. fixd asks first if a missing product rule would change the fix |
 | `fixd doctor --fast` | Skip LLM analysis, only run deterministic checkers |
 | `fixd doctor --plan` | Preview diagnosis and fix plan before applying changes |
 | `fixd plan` | Alias for `fixd doctor --plan --fast` |
@@ -90,6 +91,7 @@ Anthropic, Gemini, Ollama. Legacy env vars auto-migrated.
 - Atomic writes (`.fixd.tmp` → `rename`)
 - Backup-before-patch (`fixd undo` restores exactly)
 - No `--auto-approve` flag
+- Asks before editing when the request, tests and code leave a product decision open
 
 ---
 

@@ -2,7 +2,7 @@ import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { BudgetExceeded, consumeBudget, event, requestDeadline, withSessionBudget } from "../../cli/lib/session-budget.js";
+import { BudgetExceeded, consumeBudget, event, modelRequestTimeout, requestDeadline, withSessionBudget } from "../../cli/lib/session-budget.js";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -45,4 +45,17 @@ test("session accounting reaches private storage before the session returns", as
         }, root);
         expect(await readFile(file, "utf8")).toContain('"kind":"summary"');
     } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("the model request timeout is configurable within bounds", () => {
+    const previous = process.env.FIXD_REQUEST_TIMEOUT_MS;
+    try {
+        for (const [value, expected] of [["240000", 240_000], ["", 60_000], ["10", 60_000], ["soon", 60_000], ["99999999", 60_000]] as const) {
+            process.env.FIXD_REQUEST_TIMEOUT_MS = value;
+            expect(modelRequestTimeout()).toBe(expected);
+        }
+    } finally {
+        if (previous === undefined) delete process.env.FIXD_REQUEST_TIMEOUT_MS;
+        else process.env.FIXD_REQUEST_TIMEOUT_MS = previous;
+    }
 });

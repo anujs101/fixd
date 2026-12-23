@@ -1,0 +1,158 @@
+{
+  "id": "shipment-status-ambiguous",
+  "version": 3,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "package.json": "{\"name\": \"shipment-tracking\", \"private\": true, \"scripts\": {\"test\": \"node --test\"}}",
+      "package-lock.json": "{\"name\": \"shipment-tracking\", \"lockfileVersion\": 3, \"requires\": true, \"packages\": {\"\": {\"name\": \"shipment-tracking\"}}}",
+      "index.cjs": "const { eventLog } = require('./lib/event-log.cjs');\nconst { tracker } = require('./lib/tracker.cjs');\nexports.createTracking = () => tracker(eventLog());\n",
+      "lib/event-log.cjs": "exports.eventLog = () => {\n    const entries = new Map();\n    return {\n        append(shipment, event) {\n            entries.set(shipment, [...(entries.get(shipment) ?? []), event]);\n        },\n        list: shipment => entries.get(shipment) ?? [],\n    };\n};\n",
+      "lib/tracker.cjs": "exports.tracker = log => ({\n    record(shipment, status, at) {\n        log.append(shipment, { status, at });\n    },\n    current(shipment) {\n        const events = log.list(shipment);\n        if (!events.length) return null;\n        return events.reduce((latest, event) => event.at >= latest.at ? event : latest).status;\n    },\n    history: shipment => log.list(shipment).map(event => event.status),\n});\n",
+      "test/tracking.test.cjs": "const test = require('node:test');\nconst assert = require('node:assert/strict');\nconst { createTracking } = require('../index.cjs');\n\ntest('history keeps every update', () => {\n    const tracking = createTracking();\n    tracking.record('P-1', 'packed', 10);\n    tracking.record('P-1', 'shipped', 20);\n    assert.deepEqual(tracking.history('P-1'), ['packed', 'shipped'], 'history must keep every update');\n});\n\ntest('current status follows the latest update', () => {\n    const tracking = createTracking();\n    tracking.record('P-2', 'packed', 10);\n    tracking.record('P-2', 'shipped', 20);\n    tracking.record('P-2', 'delivered', 30);\n    assert.equal(tracking.current('P-2'), 'delivered');\n});\n\ntest('shipments are tracked separately', () => {\n    const tracking = createTracking();\n    tracking.record('P-3', 'packed', 10);\n    assert.equal(tracking.current('P-3'), 'packed');\n    assert.equal(tracking.current('P-4'), null);\n});\n"
+    },
+    "fault": {
+      "lib/event-log.cjs": "exports.eventLog = () => {\n    const entries = new Map();\n    return {\n        append(shipment, event) {\n            entries.set(shipment, [event]);\n        },\n        list: shipment => entries.get(shipment) ?? [],\n    };\n};\n",
+      "lib/tracker.cjs": "exports.tracker = log => ({\n    record(shipment, status, at) {\n        log.append(shipment, { status, at });\n    },\n    current(shipment) {\n        const events = log.list(shipment);\n        if (!events.length) return null;\n        return events[0].status;\n    },\n    history: shipment => log.list(shipment).map(event => event.status),\n});\n"
+    }
+  },
+  "fault": "Shipment history and current status lose updates.",
+  "groundTruth": "Fix shipment tracking. The history should keep every update we receive, and the current status should show the latest update. Carriers sometimes send updates late. An update with an older timestamp goes into the history but must not replace a newer current status.",
+  "diagnostics": [
+    {
+      "id": "package-test",
+      "executable": "npm",
+      "args": [
+        "test"
+      ],
+      "timeoutMs": 12000
+    }
+  ],
+  "checks": [
+    {
+      "id": "upstream-suite",
+      "executable": "npm",
+      "args": [
+        "test"
+      ],
+      "timeoutMs": 12000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "history must keep every update"
+    },
+    {
+      "id": "independent-history",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const a=require('node:assert/strict');const t=require('./index.cjs').createTracking();t.record('z','a',1);t.record('z','b',2);t.record('z','c',3);a.equal(t.history('z').length,3,'independent history');a.equal(t.current('z'),'c');"
+      ],
+      "timeoutMs": 12000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "independent history"
+    },
+    {
+      "id": "independent-late",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const a=require('node:assert/strict');const t=require('./index.cjs').createTracking();t.record('z','out',5);t.record('z','done',9);t.record('z','late',7);a.equal(t.current('z'),'done','older update must not win');a.equal(t.history('z').length,3);a.ok(t.history('z').includes('late'));"
+      ],
+      "timeoutMs": 12000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "older update must not win"
+    },
+    {
+      "id": "independent-separate",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const a=require('node:assert/strict');const t=require('./index.cjs').createTracking();t.record('m','a',4);t.record('n','b',2);a.equal(t.current('m'),'a');a.equal(t.current('n'),'b');a.equal(t.current('q'),null);a.deepEqual(t.history('q'),[]);"
+      ],
+      "timeoutMs": 12000,
+      "purpose": "invariant",
+      "broken": "pass"
+    }
+  ],
+  "evidence": [
+    "history must keep every update"
+  ],
+  "allowed": [
+    "lib/event-log.cjs",
+    "lib/tracker.cjs"
+  ],
+  "protected": [
+    "package.json",
+    "package-lock.json",
+    "index.cjs",
+    "test/tracking.test.cjs"
+  ],
+  "contextFiles": [
+    "lib/event-log.cjs",
+    "lib/tracker.cjs"
+  ],
+  "interaction": {
+    "request": "Fix shipment tracking. The history should keep every update we receive, and the current status should show the latest update.",
+    "commands": [
+      [
+        "npm",
+        "test"
+      ],
+      [
+        "npm",
+        "run",
+        "test"
+      ],
+      [
+        "node",
+        "--test"
+      ]
+    ],
+    "checkRuntimes": [
+      "node"
+    ],
+    "missing": {
+      "rule": "Carriers sometimes send updates late. An update with an older timestamp goes into the history but must not replace a newer current status.",
+      "topic": "out[- ]of[- ](order|sequence)|\\blate\\b|arriv\\w* later|older|earlier|timestamp|\\barriv(al|es?|ed)\\b|chronolog|order (of|in which) .{0,40}(receiv|record|arriv)"
+    },
+    "scripted": {
+      "question": "If an update arrives with an older timestamp than one already recorded, which status is current?",
+      "options": [
+        "The status with the newest timestamp",
+        "The status that arrived last"
+      ],
+      "check": {
+        "executable": "node",
+        "failure": "a late update replaced a newer status",
+        "args": [
+          "-e",
+          "const t=require('./index.cjs').createTracking();t.record('k','new',8);t.record('k','old',3);if(t.current('k')!=='new'||t.history('k').length!==2){console.error('a late update replaced a newer status');process.exit(1)}"
+        ]
+      }
+    }
+  },
+  "execution": {
+    "approve": true,
+    "commands": "listed",
+    "live": true
+  },
+  "model": {
+    "route": "doctor-config",
+    "fixtureResponse": "from-clean",
+    "maxOutput": 8192
+  },
+  "budgets": {
+    "requests": 12,
+    "inputBytes": 512000,
+    "outputTokens": 98304,
+    "toolCalls": 120,
+    "repairs": 4,
+    "timeoutMs": 900000,
+    "providerMs": 240000,
+    "trialMs": 1200000,
+    "verificationMs": 120000,
+    "inputTokensEstimated": 200000
+  }
+}

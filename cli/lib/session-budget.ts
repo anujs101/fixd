@@ -98,6 +98,12 @@ export function toolDeadline(capMs: number, diagnostic = false): number {
     return Math.min(cap, remainingMs());
 }
 
+/** Reasoning models can need longer than the default minute. FIXD_REQUEST_TIMEOUT_MS changes it for model requests. */
+export function modelRequestTimeout(): number {
+    const configured = Number(process.env.FIXD_REQUEST_TIMEOUT_MS);
+    return Number.isSafeInteger(configured) && configured >= 1000 && configured <= 3_600_000 ? configured : 60_000;
+}
+
 export function requestDeadline(capMs = 60_000): AbortSignal {
     const deadline = AbortSignal.timeout(Math.min(capMs, remainingMs()));
     const signal = sessionInteraction()?.signal;
