@@ -89,7 +89,6 @@ For `doctor`:
 
 ```ts
 case "doctor": {
-    checkForUpdate().catch(() => {});
     if (!(await preflight())) break;
     await runDoctor(flags.includes("--fast"), flags.includes("--plan"));
     break;

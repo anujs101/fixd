@@ -58,7 +58,7 @@ bun build --compile --outfile fixd --define "FIXD_BUILD_VERSION:'0.3.0'" cli/ind
 | `fixd status` | Check endpoint health and show routing table |
 | `fixd deploy` | Generate Dockerfile + docker-compose |
 | `fixd undo` | Restore files from last patch session |
-| `fixd update` | Self-update from npm |
+| `fixd update` | Show how to update from source. fixd is not published on npm, and the npm package named `fixd` is an unrelated project |
 
 ---
 

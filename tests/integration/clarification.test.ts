@@ -24,7 +24,6 @@ const session = vi.hoisted(() => ({
     onQuestion: async () => {},
 }));
 
-vi.mock("../../cli/lib/versionCheck.js", () => ({ checkForUpdate: async () => {} }));
 vi.mock("../../cli/lib/endpoints.js", async importOriginal => {
     const actual = await importOriginal<typeof import("../../cli/lib/endpoints.js")>();
     const config = actual.emptyConfig();
