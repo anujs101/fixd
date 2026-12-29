@@ -37,7 +37,9 @@ afterEach(() => rm(root, { recursive: true, force: true }));
 async function fixd(...args: string[]) {
     const result = await exec(process.execPath, [
         "--import", import.meta.resolve("tsx"), "--import", path.join(root, "network.mjs"), cli, ...args,
-    ], { cwd: root, env: { HOME: home, PATH: [path.join(root, "bin"), "/usr/bin", "/bin"].join(path.delimiter) } })
+    ], { cwd: root, env: { HOME: home, PATH: [path.join(root, "bin"), "/usr/bin", "/bin"].join(path.delimiter),
+        // Blank values stop the CLI from picking up keys in this checkout's own .env.
+        GROQ_API_KEY: "", OPENROUTER_API_KEY: "", CLARIFAI_PAT: "" } })
         .then(done => ({ ...done, code: 0 }), failed => failed as { stdout: string; stderr: string; code: number });
     return { ...result, calls: await readFile(log, "utf8") };
 }
