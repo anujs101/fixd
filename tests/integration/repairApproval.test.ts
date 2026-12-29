@@ -38,6 +38,7 @@ vi.mock("../../cli/lib/display.js", () => ({
     section: vi.fn(),
     info: vi.fn(),
     warn: vi.fn(),
+    error: vi.fn(),
     success: vi.fn(),
     prompt: vi.fn(async () => "exit"),
     bye: vi.fn(),

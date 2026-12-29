@@ -140,6 +140,8 @@ export function collectRepairContext(root: string, checks: CheckRun[]): string[]
             for (const match of diagnostic.raw.matchAll(/(?:file:\/\/)?[^\s"'()<>]+?\.(?:[cm]?[jt]sx?|json|html|py|go|rs|rb)(?=[:(]\d|[\s)]|$)/g)) {
                 if (match[0].startsWith("node:")) continue;
                 const line = /^[:(](\d+)/.exec(diagnostic.raw.slice(match.index + match[0].length));
+                if (check.directory && !/^(?:\/|file:)/.test(match[0]))
+                    add(path.join(check.directory, match[0]), "diagnostic output", 0, line ? Number(line[1]) : undefined);
                 add(match[0], "diagnostic output", 0, line ? Number(line[1]) : undefined);
             }
             for (const [, file, line] of diagnostic.raw.matchAll(/\bFile "([^"\r\n]+\.py)", line (\d+)/g)) {
@@ -147,8 +149,9 @@ export function collectRepairContext(root: string, checks: CheckRun[]): string[]
             }
         }
         for (const arg of check.contextArguments ?? []) {
-            if (/^(?:\.\/)?[\w@./-]+$/.test(arg)) add(arg, "approved failing check");
-            for (const reference of references(arg)) add(reference.specifier, "approved failing check");
+            const located = (file: string) => check.directory ? path.join(check.directory, file) : file;
+            if (/^(?:\.\/)?[\w@./-]+$/.test(arg)) add(located(arg), "approved failing check");
+            for (const reference of references(arg)) add(located(reference.specifier), "approved failing check");
         }
     }
     // Configuration can be implicated even when a compiler or manifest parser emits no file location.

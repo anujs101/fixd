@@ -3,7 +3,7 @@
 // downstream phases.
 
 import chalk from "chalk";
-import { spin, info, warn, success, section, printIssue } from "../display.js";
+import { spin, info, warn, section, printIssue } from "../display.js";
 import { scanProject } from "../../../src/actions/scanFiles.js";
 import { detectIssues, fixTypescriptNodeTypes, type DetectedIssue } from "../../../src/actions/fixEnv.js";
 import { runDiagnostics, formatDiagnosticsForContext, getAllErrors } from "../diagnostics.js";
@@ -161,7 +161,7 @@ export function buildScanContext(
 // ─── Helpers (moved from doctor.ts) ───────────────────────────────────────
 
 function printDetectedIssues(issues: DetectedIssue[]) {
-  if (issues.length === 0) { success("No issues detected."); return; }
+  if (issues.length === 0) { info("Nothing found in the project scan. Checkers and project tests run next."); return; }
   for (const issue of issues) {
     printIssue(issue.severity, `${issue.type}`);
     console.log(`     ${chalk.dim(issue.description)}`);

@@ -16,9 +16,11 @@ not a general-purpose coding assistant. It has a narrower purpose: **detecting
 and fixing project misconfiguration** and **bootstrapping projects from
 validated templates**.
 
-**Deterministic-first**: 7 checker plugins (TypeScript, Prisma, env, deps,
-git, Docker, package.json) run before any LLM is called. You see real errors
-from real tools before the agent speaks.
+**Deterministic-first**: 8 checker plugins (TypeScript, JavaScript, Prisma,
+env, deps, git, Docker, package.json) run before any LLM is called. With your
+approval, fixd also runs the project's own tests: package scripts, workspace
+packages, `go test`, pytest and unittest. You see real errors from real tools
+before the agent speaks, and what could not be checked.
 
 **Self-verifying**: A repair loop automatically re-runs checkers after fixes.
 It stops when the project is clean — not when the LLM stops responding.

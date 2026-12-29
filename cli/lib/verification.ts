@@ -17,6 +17,8 @@ export interface CheckRun {
     reason?: string;
     /** In-process provenance from an approved failing check. Never persisted or copied verbatim to prompts. */
     contextArguments?: readonly string[];
+    /** Project-relative directory the check ran in, when its output uses paths relative to it. */
+    directory?: string;
 }
 interface ObservedCheck {
     checker: string;
@@ -55,7 +57,9 @@ export function compareChecks(before: CheckRun[], after: CheckRun[]) {
     const current = new Map(after.map(check => [check.id, check]));
     const required = new Set([...before, ...after].filter(check => check.status !== "not-applicable").map(check => check.id));
     const complete = (check?: CheckRun) => check?.status === "passed" || check?.status === "failed";
-    const incomplete = [...required].filter(id => !complete(previous.get(id)) || !complete(current.get(id)));
+    // A repair can make a check applicable, such as one that needs a readable manifest. Passing it leaves nothing open.
+    const nowApplies = (id: string) => previous.get(id)?.status === "not-applicable" && current.get(id)?.status === "passed";
+    const incomplete = [...required].filter(id => !nowApplies(id) && (!complete(previous.get(id)) || !complete(current.get(id))));
     const blockers = (checks: CheckRun[]) => checks.filter(complete)
         .flatMap(c => c.diagnostics.filter(d => d.severity === "error"));
     const oldErrors = blockers(before);

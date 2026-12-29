@@ -44,6 +44,7 @@ fixd/
 │   ├── index.ts               # Barrel export for compiled binary bundling
 │   ├── env/plugin.ts          # Environment variable validation
 │   ├── typescript/plugin.ts   # tsc --noEmit
+│   ├── javascript/plugin.ts   # Syntax and relative imports, parsed without running project code
 │   ├── prisma/plugin.ts       # prisma validate + generate
 │   ├── dependencies/plugin.ts # Lockfile + missing deps
 │   ├── git/plugin.ts          # Uncommitted changes, detached HEAD

@@ -147,11 +147,11 @@ function parseCargo(stdout: string, stderr: string, projectPath: string): Parsed
     return errors;
 }
 
-/** go vet / go build: file:line:col: message */
+/** go vet / go build: file:line:col: message. vet prefixes type errors with "vet: ". */
 function parseGo(stdout: string, stderr: string, projectPath: string): ParsedError[] {
     const errors: ParsedError[] = [];
     const out = stdout + "\n" + stderr;
-    const re = /^([^:#\n]+\.go):(\d+)(?::(\d+))?:\s+(.+)$/gm;
+    const re = /^(?:vet: )?(?:\.\/)?([^:#\n]+\.go):(\d+)(?::(\d+))?:\s+(.+)$/gm;
     let m;
     while ((m = re.exec(out)) !== null) {
         errors.push({
@@ -367,6 +367,8 @@ export async function runDiagnostics(projectPath: string): Promise<CheckerResult
                 errors,
                 warnings,
                 skipped: false,
+                ...(lastResult.exitCode !== 0 && !errors.length
+                    ? { skipReason: (lastResult.stderr || lastResult.stdout).split("\n").find(line => line.trim())?.trim().slice(0, 300) || `exited with status ${lastResult.exitCode}` } : {}),
                 durationMs: Date.now() - start,
             };
         })

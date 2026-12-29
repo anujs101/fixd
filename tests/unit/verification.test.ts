@@ -32,3 +32,15 @@ test("missing, skipped and failed execution cannot clear prior findings", () => 
     }
     expect(compareChecks(before, check([])).outcome).toBe("FIXED");
 });
+
+test("a check that a repair makes applicable only leaves the result open when it does not pass", () => {
+    const [old] = check(["old"]);
+    const other = (status: "not-applicable" | "passed" | "failed" | "unavailable", messages: string[] = []) => check(messages)
+        .map(run => ({ ...run, id: "plugin:other", status, diagnostics: run.diagnostics.map(d => ({ ...d, checker: "other" })) }))[0];
+    const fixed = check([])[0];
+    expect(compareChecks([old, other("not-applicable")], [fixed, other("passed")]).outcome).toBe("FIXED");
+    expect(compareChecks([old, other("not-applicable")], [fixed, other("failed", ["revealed"])]).outcome).toBe("INCONCLUSIVE");
+    expect(compareChecks([old, other("not-applicable")], [fixed, other("unavailable")]).outcome).toBe("INCONCLUSIVE");
+    // Losing a check that used to run is not evidence of a fix.
+    expect(compareChecks([old, other("passed")], [fixed, other("not-applicable")]).outcome).toBe("INCONCLUSIVE");
+});

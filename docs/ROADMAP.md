@@ -3,7 +3,7 @@
 ## Completed
 
 - ✅ Endpoint abstraction (ADR-0002): OpenAI/Anthropic/Gemini/Ollama adapters
-- ✅ Plugin checker system (ADR-0003): 7 checker plugins, Discovery Engine, Issue Graph
+- ✅ Plugin checker system (ADR-0003): 8 checker plugins, Discovery Engine, Issue Graph
 - ✅ Repository-driven repair loop: fresh prompt per iteration, duplicate detection, loop detection
 - ✅ Minimal sufficient change: per-category repair strategies, EDIT default, anti-rewrite rules
 - ✅ Automation SDK: programmatic build/session/run/fixture API with `fixd-dev` CLI

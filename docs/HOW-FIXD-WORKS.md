@@ -56,22 +56,22 @@ cli/
     memory.ts               .fixd/memory.json — causal history + stack-pattern learning
     projectReader.ts        reads real file contents into the LLM prompt
     context7.ts             optional live-docs fetch (Context7 API)
-checkers/                   one directory per checker id; only 7 contain an actual plugin.ts
-  {typescript,env,prisma,dependencies,git,docker,package-json}/plugin.ts   ← implemented
+checkers/                   one directory per checker id; only 8 contain an actual plugin.ts
+  {typescript,javascript,env,prisma,dependencies,git,docker,package-json}/plugin.ts   ← implemented
   {eslint,go,java-maven,kotlin-gradle,php,python-flake8,python-mypy,
    react-vite,ruby,rust}/                                                  ← EMPTY directories
-  index.ts                  BUNDLED_CHECKERS — static array of the 7 real plugins (compiled-binary fallback)
+  index.ts                  BUNDLED_CHECKERS — static array of the 8 real plugins (compiled-binary fallback)
 src/actions/                 older, still-active scan/fix code (scanFiles.ts, fixEnv.ts, executeCommand.ts)
 automation/                  a small SDK (`fixd-dev` bin) for scripting fixd sessions in tests
 tests/                       unit/, integration/, acceptance/ (vitest)
 docs/                        DESIGN.md, ARCHITECTURE.md, HEALTH-AUDIT-2026-07-17.md, ADRs in .claude/adr/
 ```
 
-**Verified discrepancy #1 (important):** `checkers/` has 17 subdirectories, but only 7
-(`typescript`, `env`, `prisma`, `dependencies`, `git`, `docker`, `package-json`) contain a
+**Verified discrepancy #1 (important):** `checkers/` has 18 subdirectories, but only 8
+(`typescript`, `javascript`, `env`, `prisma`, `dependencies`, `git`, `docker`, `package-json`) contain a
 `plugin.ts`. `eslint/`, `go/`, `java-maven/`, `kotlin-gradle/`, `php/`, `python-flake8/`,
 `python-mypy/`, `react-vite/`, `ruby/`, `rust/` are **empty directories** — no plugin, no code.
-`checkers/index.ts` (`BUNDLED_CHECKERS`) confirms this: it imports exactly the 7 real plugins.
+`checkers/index.ts` (`BUNDLED_CHECKERS`) confirms this: it imports exactly the 8 real plugins.
 Directory *names* here do not imply implementation — this is the exact trap the accuracy
 requirements for this document warn about, so it's worth stating plainly: fixd's plugin-graph
 system currently only understands TypeScript/Node projects (plus Prisma, Docker, git, env,
@@ -108,6 +108,21 @@ env-var config if present (`migrateLegacyConfig`), and refuses to proceed if the
 endpoints configured or none are reachable (`checkAllEndpoints()` in `agent.ts`, which does a live
 `ask("ping", ...)` call against each configured endpoint). This is a genuine network round-trip on
 every `doctor` invocation, not a cached check.
+
+### 4.2.1 Project tests and the result line
+
+`cli/lib/check-discovery.ts` looks for tests the project already defines, without running anything:
+the root `test` script, `go.mod`, Python tests (unittest or pytest, in the root, `tests/` or `test/`),
+and, when the root has no test script, the `test` scripts of up to eight workspace packages. Packages
+past that limit are named in the approval prompt. The user approves the exact commands once per session.
+A Python run without its runner or without any tests is `unavailable`, never passed or failed.
+
+`checkers/javascript/plugin.ts` follows the project's entry points through relative imports and reports
+files that do not parse and imports that point at nothing. It leans towards silence: lazy or guarded
+requires, git-ignored files, build folders and syntax handled by a transpiler are not reported.
+
+`cli/lib/doctor-phases/findings.ts` prints one result after the checkers and tests, before any model
+call. It says "No issues detected" only when the project's own tests ran and passed.
 
 ### 4.3 `runDoctor()` — the orchestrator
 
@@ -167,7 +182,7 @@ present/missing, Prisma provider/connection type, running ports, docker-compose 
    `checkers/<name>/plugin.js` it can find on disk; if that yields zero plugins (compiled-binary
    mode, where `fs.readdirSync` over a bundled single-file executable won't find real directories),
    it falls back to the static `BUNDLED_CHECKERS` array from `checkers/index.ts`. Either way, today
-   that's the same 7 plugins.
+   that's the same 8 plugins.
 3. `filterByStack(allPlugins, knownStack)` keeps only plugins whose every `requires` signal has
    `confidence > 0` in the discovered stack.
 4. All active plugins run **concurrently** via `Promise.all(activePlugins.map(p => p.check(...)))`.
@@ -1071,7 +1086,7 @@ already covered in §7.6. There is no backlog of scattered `FIXME`/`HACK` commen
 | High | Plaintext API keys, default file permissions | `cli/lib/endpoints.ts:saveConfig()` | Security | Local-user credential exposure on shared machines | `fs.chmod(CONFIG_PATH, 0o600)` after write |
 | High | Zero unit tests for checker plugins and issue-graph root-cause logic | `checkers/*/plugin.ts`, `cli/lib/issue-graph.ts` | Testing gap | The exact class of bug in §7.5 (graph collapse) has no regression test; a checker parser regression is only caught by a slow full-binary acceptance run | Add unit tests per checker plugin (mock `execa`) and a dedicated `issue-graph.test.ts` asserting root-cause count stays > 0 for known multi-error fixtures |
 | Medium | `diagnostics.ts` duplicates `tsc --noEmit` already run by the `typescript` checker plugin | `cli/lib/doctor-phases/scan.ts` (calls `runDiagnostics`) + `checkers/typescript/plugin.ts` | Efficiency / architectural debt | `tsc` runs twice per `fixd doctor` invocation, wasting the slowest checker's time budget | Remove `"TypeScript"` from `diagnostics.ts`'s `STACK_CHECKERS` now (safe — the plugin fully replaces it); leave the other 9 stacks until ported to real plugins |
-| Medium | Checker-directory names (`eslint/`, `go/`, `python-mypy/`, etc.) imply plugins that don't exist | `checkers/*/` (10 of 17 directories empty) | Documentation/maintainability | Contributors and users can reasonably believe from `README.md`'s "7 checker plugins" phrasing and the directory listing that broader language support is wired into the graph/root-cause system when it is not | Either populate these directories by porting the corresponding `diagnostics.ts` entry, or delete the empty directories until they're implemented, to stop the directory listing from misrepresenting capability |
+| Medium | Checker-directory names (`eslint/`, `go/`, `python-mypy/`, etc.) imply plugins that don't exist | `checkers/*/` (10 of 18 directories empty) | Documentation/maintainability | Contributors and users can reasonably believe from `README.md`'s "8 checker plugins" phrasing and the directory listing that broader language support is wired into the graph/root-cause system when it is not | Either populate these directories by porting the corresponding `diagnostics.ts` entry, or delete the empty directories until they're implemented, to stop the directory listing from misrepresenting capability |
 | Medium | `computeFixOutcome()` contains a dead, unused `delta` computation | `cli/doctor.ts:203-241` (uncommitted on this branch) | Maintainability | No functional bug today, but exactly the kind of leftover confusion the health audit flagged as causing "fix the fix" cycles | Delete the unused `delta`/`totalBefore` calculation, keep only `effectiveDelta` |
 | Medium | Config-first prompt ordering is "soft enforcement" only | `cli/lib/issue-graph.ts:200-213` (own `TODO(structural-gate)`) | Architectural debt (self-identified in code) | Nothing stops the LLM from editing a source file in the same turn as a config file despite the stated rule | Implement the code's own proposed v2: withhold source-category errors from the prompt entirely until config-category root causes are clear |
 | Low | Dead fixer functions in `fixEnv.ts` | `src/actions/fixEnv.ts` (`fixPrismaDirectUrl`, `fixTsconfigStrict`, `addMissingEnvKey`) | Maintainability | Unreferenced code; `fixPrismaDirectUrl` in particular represents a missing capability (prisma checker has no `.fix()`) rather than pure waste | Wire `fixPrismaDirectUrl` into `checkers/prisma/plugin.ts`'s `.fix()`, delete the rest if truly unneeded |
@@ -1327,7 +1342,7 @@ since the code's own `TODO(structural-gate)` comment already identifies this as 
 | The **separate, still-active** multi-language checker system | `cli/lib/diagnostics.ts` — see §18.1 before assuming this is legacy/dead |
 | Technology/stack discovery | `cli/lib/discovery.ts:discoverStack()` |
 | Checker plugin interface, loading, and stack-filtering | `cli/lib/checker-types.ts`, `cli/lib/checker-loader.ts` |
-| What checkers actually exist (7 real, 10 empty directories) | `checkers/index.ts` (`BUNDLED_CHECKERS`), then `ls checkers/*/` to see which have `plugin.ts` |
+| What checkers actually exist (8 real, 10 empty directories) | `checkers/index.ts` (`BUNDLED_CHECKERS`), then `ls checkers/*/` to see which have `plugin.ts` |
 | The issue dependency graph and root-cause algorithm | `cli/lib/issue-graph.ts:buildIssueGraph()` — and read §7.5 for the real bug/fix history |
 | LLM provider abstraction and task routing | `cli/lib/llm.ts`, `cli/lib/adapters/dispatch.ts`, `cli/lib/endpoints.ts` |
 | Prompt/context assembly | `cli/lib/agent.ts:sendMessage()`, `cli/lib/projectReader.ts:readRelevantFiles()`, `cli/lib/memory.ts:formatMemoryForPrompt()` |
