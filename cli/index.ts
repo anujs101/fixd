@@ -24,7 +24,7 @@ import {
     bye,
     warn as displayWarn,
 } from "./lib/display.js";
-import { checkForUpdate, getCurrentVersion } from "./lib/versionCheck.js";
+import { getCurrentVersion } from "./lib/versionCheck.js";
 
 const VERSION = getCurrentVersion();
 
@@ -64,7 +64,7 @@ function printHelp() {
         `    ${chalk.cyan("fixd config")}          ${chalk.dim("manage LLM endpoints and task routing")}`
     );
     console.log(
-        `    ${chalk.cyan("fixd update")}          ${chalk.dim("update fixd to the latest npm version")}`
+        `    ${chalk.cyan("fixd update")}          ${chalk.dim("show how to update fixd from source")}`
     );
     console.log(
         `    ${chalk.cyan("fixd deploy")}          ${chalk.dim("containerize project with Docker")}`
@@ -112,7 +112,6 @@ function printConfigHelp() {
 // ─── Status command ───────────────────────────────────────────────────────────
 
 async function runStatus() {
-    checkForUpdate().catch(() => {});
     printHeader("status");
 
     // Auto-migrate legacy config on first run
@@ -286,7 +285,6 @@ async function main() {
             break;
         }
         case "init": {
-            checkForUpdate().catch(() => {});
             if (!(await preflight())) break;
             await runInit(flags.includes("--yes") || flags.includes("-y"));
             break;

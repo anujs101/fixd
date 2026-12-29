@@ -18,7 +18,6 @@ import { withSemanticChecks } from "../../cli/lib/semantic-checks.js";
 import { loadJournal } from "../../cli/lib/file-journal.js";
 import { runDoctor } from "../../cli/doctor.js";
 
-vi.mock("../../cli/lib/versionCheck.js", () => ({ checkForUpdate: async () => {} }));
 vi.mock("../../cli/lib/llm.js", async importOriginal => ({
     ...await importOriginal<typeof import("../../cli/lib/llm.js")>(),
     ask: vi.fn(async () => '{"decision":"proceed"}'),

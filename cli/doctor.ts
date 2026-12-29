@@ -1,5 +1,4 @@
 import { realpath } from "node:fs/promises";
-import { checkForUpdate } from "./lib/versionCheck.js";
 import { formatSemanticFailureOutput, runSemanticChecks, withDiscoveredChecks, withSemanticChecks } from "./lib/semantic-checks.js";
 import { sessionStopReason, withSessionBudget } from "./lib/session-budget.js";
 import { rememberVerifiedRepair } from "./lib/verified-memory.js";
@@ -452,7 +451,6 @@ export async function runDoctor(cwd?: string, fast = false, plan = false, option
 
     try {
         return await withSessionBudget(async () => {
-            checkForUpdate().catch(() => {});
             const run = () => runApprovedDoctor(projectPath, fast, options.request?.trim());
             const withChecks = options.semanticChecks ? withSemanticChecks : withDiscoveredChecks;
             return withChecks(projectPath, async description => {

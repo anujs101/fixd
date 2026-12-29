@@ -33,7 +33,7 @@ fixd/
 │       ├── command-classifier.ts # 3-stage safety pipeline
 │       ├── display.ts         # Terminal UI primitives
 │       ├── context7.ts        # Live library doc fetcher
-│       ├── versionCheck.ts    # Cached npm update checker
+│       ├── versionCheck.ts    # Reads the current fixd version
 │       └── adapters/          # LLM compatibility adapters
 │           ├── dispatch.ts    # Routes by compatibility type
 │           ├── openai.ts      # OpenAI-compatible (/chat/completions)

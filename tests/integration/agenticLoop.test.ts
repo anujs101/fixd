@@ -6,7 +6,6 @@ vi.mock("../../cli/lib/semantic-checks.js", async importOriginal => ({
   withDiscoveredChecks: async (_root: string, _approve: unknown, run: () => Promise<unknown>) => run(),
 }));
 
-vi.mock("../../cli/lib/versionCheck.js", () => ({ checkForUpdate: async () => {} }));
 vi.mock("../../cli/lib/llm.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../cli/lib/llm.js")>(),
   ask: vi.fn(async () => '{"decision":"proceed"}'),
