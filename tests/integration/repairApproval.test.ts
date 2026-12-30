@@ -292,7 +292,7 @@ ${configLine}
     expect(await readFile(configPath, "utf8")).toBe(config.replace(configLine, fixedConfigLine));
     expect(await readFile(file, "utf8")).toBe(`${fixed}\nexport { value };\n`);
     expect(info).toHaveBeenCalledWith("Repair verification: FIXED (1 resolved, 0 introduced)");
-}, 15_000);
+});
 
 async function configureCompilerAndRuntime(runtimeExpression: string) {
     await installFixtureCompiler();
@@ -343,7 +343,7 @@ test.each([
     if (rollsBack) expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("restore the files from transaction"));
     expect(await readFile(file, "utf8")).toBe(importLine(rollsBack ? "./format" : target) + serviceBody);
     expect((await loadJournal(root))?.status).toBe(rollsBack ? "rolled-back" : "committed");
-}, 15_000);
+});
 
 test("initial doctor diagnosis can select the import that passes both local checks", async () => {
     const importer = 'import { normalizeLabel } from "./formatter.ts";';
@@ -378,7 +378,7 @@ test("initial doctor diagnosis can select the import that passes both local chec
     expect(model.mock.calls[1][0]).not.toContain("Previous patch failed verification");
     expect(info).toHaveBeenCalledWith("Repair verification: FIXED (2 resolved, 0 introduced)");
     expect(await readFile(file, "utf8")).toBe(corrected + body);
-}, 15_000);
+});
 
 test("a correction that leaves the compiler and runtime failures unchanged is rolled back", async () => {
     const original = 'export const mode: "strict" = "unknown";';
@@ -400,4 +400,4 @@ test("a correction that leaves the compiler and runtime failures unchanged is ro
     expect(success).toHaveBeenCalledWith("File transaction restored.");
     expect(await readFile(file, "utf8")).toBe(`${firstPatch}\n`);
     expect((await loadJournal(root))?.status).toBe("rolled-back");
-}, 15_000);
+});

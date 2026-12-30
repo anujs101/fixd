@@ -57,7 +57,7 @@ test("the live filesystem payload excludes task definitions, grading code and hi
     } finally {
         await rm(scratch, { recursive: true, force: true });
     }
-}, 25_000);
+});
 
 test("a live plan reveals routes and caps and an unreviewed hash stops before Docker or inference", async () => {
     const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");
@@ -99,4 +99,4 @@ test("a live plan reveals routes and caps and an unreviewed hash stops before Do
     } finally {
         await rm(scratch, { recursive: true, force: true });
     }
-}, 15_000);
+});

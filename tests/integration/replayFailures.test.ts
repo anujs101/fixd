@@ -26,14 +26,14 @@ test("malformed syntax, SEARCH mismatch, and batch rollback cannot earn success"
     expect(rows[0].trajectory?.trace).toContainEqual(expect.objectContaining({ stage: "parse", reason: "malformed-patch" }));
     expect(rows[1].trajectory?.trace).toContainEqual(expect.objectContaining({ stage: "execute", reason: "search-mismatch" }));
     expect(rows[2].trajectory?.trace).toContainEqual(expect.objectContaining({ stage: "rollback", reason: "completed" }));
-}, 25_000);
+});
 
 test("version two admits a manifest-only repair while version one remains inconclusive", async () => {
     const [legacy, corrected] = await Promise.all([trial(fixture("missing-dependency")), trial(fixture("missing-dependency", 2))]);
     expect(legacy.outcome).toBe("INCONCLUSIVE");
     expect(corrected).toMatchObject({ outcome: "SUCCESS", changedFiles: ["package.json"], requiredCompleted: true });
     expect(corrected.checks.after).toContainEqual(expect.objectContaining({ id: "prisma-schema", status: "not-applicable" }));
-}, 25_000);
+});
 
 test("a syntax pass and a public diagnostic pass cannot substitute for the independent semantic oracle", async () => {
     const row = await trial(fixture("compile-semantic-failure"));
@@ -96,7 +96,7 @@ test("the end of the worker deadline retains incremental evidence while cancelli
         expect(result.trace).toContainEqual(expect.objectContaining({ kind: "counters" }));
         expect(events.at(-1)).toMatchObject({ kind: "termination", reason: "worker deadline" });
     });
-}, 12000);
+});
 
 test("successful provider responses can have unknown usage and persisted evidence excludes fixture source", async () => {
     vi.stubGlobal("fetch", async () => Response.json({ choices: [{ message: { content: "NO ISSUES FOUND" } }] }));

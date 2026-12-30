@@ -145,7 +145,7 @@ test("TypeScript checks a solution's referenced sources and reruns after an edit
     } finally {
         await rm(root, { recursive: true, force: true });
     }
-}, 10_000);
+});
 
 test.each([
     ["a root that compiles its own sources", { files: ["main.ts"] }, {}],

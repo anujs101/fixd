@@ -73,7 +73,7 @@ test("doctor reports deterministic checks before trying only the requested repai
         vi.unstubAllGlobals();
         await rm(fixture.root, { recursive: true, force: true });
     }
-}, 10_000);
+});
 
 test.each([false, true])("disallowed project tools stay on static checks (plan=%s)", async plan => {
     fixture.root = await mkdtemp(path.join(tmpdir(), "fixd-untrusted-project-"));

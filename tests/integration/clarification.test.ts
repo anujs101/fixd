@@ -61,8 +61,6 @@ import { clearNormalizedPatchHistory, resetBackupSession } from "../../cli/lib/p
 import { withDiscoveredChecks } from "../../cli/lib/semantic-checks.js";
 
 const exec = promisify(execFile);
-// Every case runs the real doctor with project subprocesses.
-vi.setConfig({ testTimeout: 20_000 });
 const ASSESSMENT = "REQUIREMENT ASSESSMENT";
 const CONFIRMED = "CONFIRMED REQUIREMENTS";
 const loadTask = (variant: string): Task => JSON.parse(readFileSync(new URL(
@@ -366,7 +364,7 @@ describe("a request stated up front", () => {
         const loader = new URL("../../node_modules/tsx/dist/loader.mjs", import.meta.url).pathname;
         await expect(exec(process.execPath, ["--import", loader, cli, "doctor", "--request"], { cwd: root, timeout: 10_000 }))
             .rejects.toMatchObject({ code: 1, stdout: expect.stringContaining("Describe the repair after --request") });
-    }, 15_000);
+    });
 });
 
 describe("assessment consistency", () => {
