@@ -32,20 +32,28 @@ export const SEP   = chalk.dim("─".repeat(50));
 
 // ─── Spinner ──────────────────────────────────────────────────────────────────
 
-let activeSpinner: Ora | null = null;
+/** Running spinners, newest last. A retry shows its own on top of the caller's. */
+let spinners: Ora[] = [];
 
 export function spin(text: string): Ora {
-    activeSpinner = ora({
+    const spinner = ora({
         text: chalk.dim(text),
         spinner: "dots",
         color: "cyan",
     }).start();
-    return activeSpinner;
+    spinners = [...spinners.filter(item => item.isSpinning), spinner];
+    return spinner;
+}
+
+/** Show progress beside the running spinner, if there is one. */
+export function spinnerNote(text: string): void {
+    const spinner = spinners.findLast(item => item.isSpinning);
+    if (spinner) spinner.suffixText = text && chalk.dim(text);
 }
 
 export function stopSpin() {
-    activeSpinner?.stop();
-    activeSpinner = null;
+    for (const spinner of spinners) spinner.stop();
+    spinners = [];
 }
 
 // ─── SIGINT handler — clean exit on Ctrl+C ────────────────────────────────────

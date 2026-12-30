@@ -9,6 +9,7 @@ import depsChecker from "./dependencies/plugin.js";
 import gitChecker from "./git/plugin.js";
 import dockerChecker from "./docker/plugin.js";
 import pkgJsonChecker from "./package-json/plugin.js";
+import javascriptChecker from "./javascript/plugin.js";
 import type { CheckerPlugin } from "../cli/lib/checker-types.js";
 
 export const BUNDLED_CHECKERS: CheckerPlugin[] = [
@@ -19,4 +20,5 @@ export const BUNDLED_CHECKERS: CheckerPlugin[] = [
   gitChecker,
   dockerChecker,
   pkgJsonChecker,
+  javascriptChecker,
 ];

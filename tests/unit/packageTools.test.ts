@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import dependenciesChecker from "../../checkers/dependencies/plugin.js";
+import packageJsonChecker from "../../checkers/package-json/plugin.js";
 import { discoverStack } from "../../cli/lib/discovery.js";
 import { declaredDependencies, registryPackageForImport } from "../../cli/lib/package-tools.js";
 import { cleanupDir, makeTmpDir } from "../helpers.js";
@@ -13,6 +14,14 @@ afterEach(() => cleanupDir(root));
 function writeManifest(manifest: object, project = root) {
   writeFileSync(path.join(project, "package.json"), JSON.stringify(manifest));
 }
+
+test("non-Node projects can verify cleanly without a package manifest", async () => {
+  writeFileSync(path.join(root, "go.mod"), "module example.org/fixture\n");
+  expect(await packageJsonChecker.check(root)).toMatchObject({ status: "not-applicable", errors: [] });
+
+  writeFileSync(path.join(root, "package-lock.json"), "{}");
+  expect(await packageJsonChecker.check(root)).toMatchObject({ passed: false, errors: [{ code: "MISSING_PACKAGE_JSON" }] });
+});
 
 test("command arguments, script names, scoped tools, and similar executable names do not imply a dependency", async () => {
   writeManifest({
@@ -67,6 +76,15 @@ test("stack discovery uses the target package identity of a declared alias", () 
   expect(signals.Webpack).toBeDefined();
   expect(signals.Prisma).toBeDefined();
   expect(signals.Vite).toBeUndefined();
+});
+
+test.each([
+  ["index.js", false], ["index.cjs", false], ["index.d.ts", false], ["index.test-d.ts", false],
+  ["index.ts", true], ["index.tsx", true], ["index.mts", true], ["index.cts", true],
+])("stack discovery determines TypeScript from the source file type (%s)", (filename, typescript) => {
+  mkdirSync(path.join(root, "src"));
+  writeFileSync(path.join(root, "src", filename), "");
+  expect(Boolean(discoverStack(root).signals.TypeScript)).toBe(typescript);
 });
 
 test("recognizes an exact binary installed at the workspace root", async () => {

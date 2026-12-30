@@ -118,12 +118,11 @@ function detectPackageJson(projectPath: string): StackSignal[] {
   return signals;
 }
 
-/** Detect from directory structure: prisma/, src/, frontend/, etc. */
+/** Detect from directory structure: prisma/, frontend/, etc. */
 function detectDirectories(projectPath: string): StackSignal[] {
   const signals: StackSignal[] = [];
   const dirMap: Record<string, string> = {
     "prisma": "Prisma",
-    "src": "TypeScript",
     "frontend": "React",
     "pages": "Next.js",
     "app": "Next.js",
@@ -156,7 +155,7 @@ function detectFilePatterns(projectPath: string): StackSignal[] {
       if (e.isDirectory()) { scan(path.join(dir, e.name), depth + 1); continue; }
       if (e.name.endsWith(".tsx")) hasTsx = true;
       if (e.name.endsWith(".jsx")) hasJsx = true;
-      if (e.name.endsWith(".ts")) hasTs = true;
+      if (e.isFile() && /\.(?:ts|tsx|mts|cts)$/.test(e.name) && !/\.(?:d|test-d)\.(?:ts|mts|cts)$/.test(e.name)) hasTs = true;
       if (e.name.endsWith(".py")) hasPy = true;
       if (e.name.endsWith(".rs")) hasRs = true;
       if (e.name.endsWith(".go")) hasGo = true;
@@ -165,7 +164,7 @@ function detectFilePatterns(projectPath: string): StackSignal[] {
   scan(projectPath);
 
   if (hasTsx || hasJsx) signals.push({ technology: "React", confidence: 0.8, evidence: ["found .tsx/.jsx files"] });
-  if (hasTs) signals.push({ technology: "TypeScript", confidence: 0.8, evidence: ["found .ts files"] });
+  if (hasTs) signals.push({ technology: "TypeScript", confidence: 0.8, evidence: ["found TypeScript source files"] });
   if (hasPy) signals.push({ technology: "Python", confidence: 0.9, evidence: ["found .py files"] });
   if (hasRs) signals.push({ technology: "Rust", confidence: 0.9, evidence: ["found .rs files"] });
   if (hasGo) signals.push({ technology: "Go", confidence: 0.9, evidence: ["found .go files"] });
@@ -199,7 +198,8 @@ function detectLockfiles(projectPath: string): StackSignal[] {
 // ─── Project hash for invalidation ───────────────────────────────────────────
 
 function computeProjectHash(projectPath: string): string {
-  const hash = createHash("sha256");
+  // Invalidate saved discovery results when the detection rules change.
+  const hash = createHash("sha256").update("3\0");
   const keyFiles = ["package.json", "tsconfig.json", "tsconfig.base.json", "Cargo.toml", "go.mod", "Gemfile", "composer.json"];
   for (const f of keyFiles) {
     const fp = path.join(projectPath, f);

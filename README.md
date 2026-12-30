@@ -16,9 +16,11 @@ not a general-purpose coding assistant. It has a narrower purpose: **detecting
 and fixing project misconfiguration** and **bootstrapping projects from
 validated templates**.
 
-**Deterministic-first**: 7 checker plugins (TypeScript, Prisma, env, deps,
-git, Docker, package.json) run before any LLM is called. You see real errors
-from real tools before the agent speaks.
+**Deterministic-first**: 8 checker plugins (TypeScript, JavaScript, Prisma,
+env, deps, git, Docker, package.json) run before any LLM is called. With your
+approval, fixd also runs the project's own tests: package scripts, workspace
+packages, `go test`, pytest and unittest. You see real errors from real tools
+before the agent speaks, and what could not be checked.
 
 **Self-verifying**: A repair loop automatically re-runs checkers after fixes.
 It stops when the project is clean — not when the LLM stops responding.
@@ -48,6 +50,7 @@ bun build --compile --outfile fixd --define "FIXD_BUILD_VERSION:'0.3.0'" cli/ind
 | Command | Description |
 |---|---|
 | `fixd doctor` | Full diagnostic pipeline with checker plugins + repair loop |
+| `fixd doctor --request "..."` | Repair to requirements you state. fixd asks first if a missing product rule would change the fix |
 | `fixd doctor --fast` | Skip LLM analysis, only run deterministic checkers |
 | `fixd doctor --plan` | Preview diagnosis and fix plan before applying changes |
 | `fixd plan` | Alias for `fixd doctor --plan --fast` |
@@ -57,7 +60,7 @@ bun build --compile --outfile fixd --define "FIXD_BUILD_VERSION:'0.3.0'" cli/ind
 | `fixd status` | Check endpoint health and show routing table |
 | `fixd deploy` | Generate Dockerfile + docker-compose |
 | `fixd undo` | Restore files from last patch session |
-| `fixd update` | Self-update from npm |
+| `fixd update` | Show how to update from source. fixd is not published on npm, and the npm package named `fixd` is an unrelated project |
 
 ---
 
@@ -66,13 +69,13 @@ bun build --compile --outfile fixd --define "FIXD_BUILD_VERSION:'0.3.0'" cli/ind
 ### Doctor Pipeline
 
 ```
-Stack Discovery → Checker Plugins (7, parallel) → Issue Graph →
+Stack Discovery → Checker Plugins (8, parallel) → Issue Graph →
 Severity-Tiered Display → Execution Plan → LLM Analysis →
 Repair Loop (re-scan → re-check → fix → verify, up to 3 iterations) →
 Interactive Chat
 ```
 
-- **7 deterministic checker plugins** run before any LLM is called
+- **8 deterministic checker plugins** run before any LLM is called
 - **Issue Dependency Graph** identifies root causes from multiple evidence sources
 - **Repository-driven repair loop**: fresh prompt each iteration, duplicate detection, loop detection
 - **Minimal sufficient change**: per-category repair strategies, EDIT default over WRITE
@@ -83,6 +86,12 @@ Endpoint-based config in `~/.config/fixd/config.json`. Four compatibility
 adapters: OpenAI-compatible (Groq, OpenRouter, Together, Azure, vLLM, LM Studio),
 Anthropic, Gemini, Ollama. Legacy env vars auto-migrated.
 
+Replies are streamed, so a slow model can take as long as it needs while it
+keeps sending. Fixd stops waiting after 2 minutes of silence
+(`FIXD_REQUEST_TIMEOUT_MS`) or when the session reaches 10 minutes
+(`FIXD_BUDGET_ELAPSED_MS`). It retries a dropped connection, and asks once more
+with a larger output limit when a reply is cut off.
+
 ### Safety
 
 - 3-stage command classifier (regex → safe prefixes → LLM)
@@ -90,6 +99,7 @@ Anthropic, Gemini, Ollama. Legacy env vars auto-migrated.
 - Atomic writes (`.fixd.tmp` → `rename`)
 - Backup-before-patch (`fixd undo` restores exactly)
 - No `--auto-approve` flag
+- Asks before editing when the request, tests and code leave a product decision open
 
 ---
 
@@ -140,11 +150,11 @@ $ fixd doctor
 
 ```bash
 git clone https://github.com/anujs101/fixd.git
-cd fixd && npm install && npm test  # 174 tests
+cd fixd && npm install && npm test
 ```
 
 See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 ## License
 
-MIT
+[MIT](LICENSE)

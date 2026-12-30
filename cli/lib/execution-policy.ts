@@ -1,4 +1,6 @@
+import { sessionInteraction } from "./session-interaction.js";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 
 export interface CommandAction {
@@ -26,8 +28,21 @@ export function parseCommand(text: string, cwd: string): CommandAction {
     return { executable: LOCAL_TOOLS.has(name) && existsSync(local) ? local : name, args };
 }
 
-export function commandEnvironment(): NodeJS.ProcessEnv {
+/** Go cannot run without its cache folders and normally derives them from HOME, which commands do not receive. */
+function goFolders(): NodeJS.ProcessEnv {
+    const home = homedir();
+    const cache = process.platform === "darwin" ? path.join(home, "Library", "Caches") : process.env.XDG_CACHE_HOME || path.join(home, ".cache");
     return {
+        GOCACHE: process.env.GOCACHE || path.join(cache, "go-build"),
+        GOPATH: process.env.GOPATH || path.join(home, "go"),
+        ...(process.env.GOMODCACHE ? { GOMODCACHE: process.env.GOMODCACHE } : {}),
+    };
+}
+
+export function commandEnvironment(): NodeJS.ProcessEnv {
+    const home = sessionInteraction()?.commandHome;
+    return {
+        ...(home ? { HOME: home, npm_config_offline: "true" } : goFolders()),
         PATH: process.env.PATH,
         LANG: process.env.LANG,
         TERM: process.env.TERM,
@@ -37,5 +52,5 @@ export function commandEnvironment(): NodeJS.ProcessEnv {
 
 /** Execa otherwise merges process.env into an explicit environment. */
 export function execaCommandEnvironment() {
-    return { env: commandEnvironment(), extendEnv: false as const };
+    return { env: commandEnvironment(), extendEnv: false as const, cancelSignal: sessionInteraction()?.signal };
 }

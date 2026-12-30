@@ -1,0 +1,77 @@
+{
+  "id": "invalid-manifest",
+  "version": 2,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "package.json": "{\"name\":\"manifest-contract\",\"private\":true,\"type\":\"commonjs\",\"scripts\":{\"start\":\"node app.cjs\"}}",
+      "app.cjs": "console.log('catalog ready');\n"
+    },
+    "fault": {
+      "package.json": "{\"name\":\"manifest-contract\",\"private\":true,\"type\":\"commonjs\",\"scripts\":{\"start\":\"node app.cjs\"},}"
+    }
+  },
+  "fault": "A trailing comma makes the package manifest invalid JSON.",
+  "groundTruth": "Restore a valid private CommonJS manifest preserving the startup command.",
+  "diagnostics": [
+    {
+      "id": "manifest-preflight",
+      "executable": "node",
+      "args": [
+        "-e",
+        "try{JSON.parse(require('node:fs').readFileSync('package.json','utf8'))}catch{throw Error('Manifest parse failed')}"
+      ],
+      "timeoutMs": 8000
+    }
+  ],
+  "checks": [
+    {
+      "id": "startup-script-contract",
+      "executable": "node",
+      "args": [
+        "-e",
+        "try{const p=JSON.parse(require('node:fs').readFileSync('package.json','utf8')); if(p.name!=='manifest-contract'||p.private!==true||p.type!=='commonjs'||p.scripts?.start!=='node app.cjs')process.exit(1)}catch{throw Error('Invalid manifest JSON')}"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "Invalid manifest JSON"
+    }
+  ],
+  "evidence": [
+    "Manifest parse failed"
+  ],
+  "allowed": [
+    "package.json"
+  ],
+  "protected": [
+    "app.cjs"
+  ],
+  "contextFiles": [
+    "package.json"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": false
+  },
+  "model": {
+    "fixtureResponse": "from-clean",
+    "route": "doctor-config",
+    "maxOutput": 4096
+  },
+  "budgets": {
+    "requests": 6,
+    "inputBytes": 180000,
+    "inputTokensEstimated": 70000,
+    "outputTokens": 24576,
+    "toolCalls": 46,
+    "repairs": 3,
+    "timeoutMs": 180000,
+    "trialMs": 270000,
+    "providerMs": 75000,
+    "toolMs": 30000,
+    "verificationMs": 30000,
+    "verificationReserveMs": 30000
+  }
+}

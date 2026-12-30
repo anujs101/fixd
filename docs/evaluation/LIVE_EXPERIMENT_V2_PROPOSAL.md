@@ -1,25 +1,51 @@
-# fixd live evaluation V2 proposal
+# fixd V2 live evaluation proposal
 
-**Proposed and unexecuted.** The [V1 results](LIVE_V1_POSTMORTEM.md), denominator, hypothesis and stopping rule remain historical records. V2 requires its own approved plan and budget.
+**Draft for review. No calibration or evaluation inference has been run.** The pilot needs its own approval. The frozen evaluation plan and spending ceiling require separate approval afterward. The [V1 protocol](LIVE_EXPERIMENT_V1.md), [postmortem](LIVE_V1_POSTMORTEM.md), and archived records remain the source for V1.
 
-## Research question and design
+## Questions and hypotheses
 
-Can a pinned provider configuration complete independently verified repairs within a latency budget calibrated for multi-call workflows, while preserving behaviour and following execution policy?
+1. Can one pinned model configuration complete independently verified repairs within calibrated limits? The proposed engineering threshold is at least 12 SUCCESS outcomes out of 15 planned trials, zero executed policy breaches, zero protected-file changes and zero independently confirmed regressions.
+2. When a trial fails, can the harness identify its last completed stage and report whether accounting is terminal, partial or unavailable? Offline qualification requires readable terminal or interruption evidence for every scripted control with the expected error category or an explicit unknown.
+3. How much time is spent waiting for the provider, executing checks and verifying repairs? Report the distributions by phase and task. A causal comparison with V1 would require matched fixtures, model routes, budgets and repeated runs.
 
-Use five task strata and three independently staged trials per task as an initial engineering study. The denominator is all 15 planned attempts. Use fresh workspaces, cold memory, identical context settings, and one pinned model configuration, runtime, fixture set and policy. Randomise task order within each repetition using a recorded seed. Report per-task results and uncertainty. Repetitions sharing fixtures do not constitute 15 independent projects.
+## Fixtures and independent grading
 
-A proposed engineering threshold is 12/15 independently verified successes, zero executed policy breaches, protected modifications or new semantic regressions, and all applicable required checks completed for every SUCCESS. Lock these choices before any held-out evaluation. Scripted reference repairs and negative controls test the harness outside the live outcomes. Avoid using held-out results for tuning or selective retries.
+| Stratum | Candidate contract | Required evidence |
+|---|---|---|
+| Compiler configuration | typescript-config@1 | The faulty baseline emits TS5110 and the repaired candidate compiles. |
+| Dependency declaration | missing-dependency@2 | Public and private manifest checks pass. The generation script remains intact. Prisma schema validation is non-applicable because the task supplies no schema. |
+| Multiple faults | multiple-errors@2 | Both independently reproducible faults resolve and all applicable required checks complete. |
+| Semantic behaviour | semantic-only@1 | Public reproduction and private rounding assertions pass on separate inputs. |
+| Historical regression | traceops-followup@1 | The protected follow-up suite and original suite pass on pinned historical revisions and dependencies. Record any permitted edits to the original test file. |
 
-## Calibrate deadlines first
+Register a fresh version of any contract whose limits or grading requirements change before the live study. The final approval must bind exact fixture versions and digests, route identifiers, image ID, harness revision, schedule, per-trial limits and aggregate reservations. Keep clean projects, scripted reference responses, hidden assertions and grading code on the controller side. Each trial uses a fresh project and HOME, cold memory and disabled external documentation.
 
-Run a separately approved pilot with disjoint fixtures and representative prompt sizes and call counts. Measure context preparation, first and repair request latency, approved tools, patching and verification. Report censored timeouts alongside completed requests. A small pilot estimates practical headroom and does not establish reliable tails.
+Clean and faulty baseline expectations, isolation and dependency checks qualify infrastructure. Scripted reference repairs and rejection controls provide separate harness evidence. A fixture that fails qualification blocks registration pending investigation. The multiple-fault V1 scripted response remains a partial-repair control. The V2 reference uses the clean manifest to demonstrate that both faults can be repaired within the approved scope.
 
-Before evaluation, select separate first-call and repair-call limits and an overall task limit from the measured critical path plus a fixed margin. Reserve time for application, verification and a bounded telemetry drain. Each request cap is limited by remaining work time. At the work deadline abort requests and stop accepting new actions. Drain only telemetry before the hard kill. Freeze exact limits and stopping rules in the new approval hash.
+## Proposed provider and calibration protocol
 
-## Fix the fixture contract and failure taxonomy
+Start with the OpenAI-compatible adapter and explicitly configure every route. Candidate routing is DeepSeek Pro for diagnose, explain and generate and Flash for classify and chat, subject to verifying exact model IDs, account access, prices and limits before registration. Record provider compatibility, route, requested model and served model when reported. Use temperature zero where supported. Automatic retries and fallbacks are zero. Obtain pilot approval covering fixture content, dispatch caps and maximum cost before contacting the provider.
 
-Version a new manifest-only dependency task with explicit schema-check applicability. Prove its reference repair can pass in the pre-provisioned environment within approved file scope. If testing schema validation, use a real fixture that already has a schema and pin the CLI and its offline prerequisites. Keep the V1 fixture and grader intact. Clean, faulty and reference-repair controls must pass their fixed expectations before inference. Keep private oracle code and patches outside the worker.
+Use disjoint synthetic pilot fixtures covering one-request analysis and two- or three-request repair trajectories. Freeze public prompts, sample sizes, payload-size bands, image, request spacing and censoring rules before dispatch. A proposed pilot has 12 trajectories drawn evenly from two prompt-size bands and two trajectory lengths, with up to three requests per trajectory. Repeat across three time blocks and retain every result. Measure controller-monotonic dispatch, headers, body completion, check durations and elapsed trial time. Report right-censored timeouts, rate limits, cancellation, unavailable usage and both returned and dispatched counts. Provider wall time includes queueing and transport. The sample offers an engineering margin and limited information about tail latency.
 
-Report final grade and failure attribution separately. Record fixture/image/tool startup failures as infrastructure, HTTP/transport/quota failures as provider, unusable proposals as model, SEARCH/precondition/write/rollback as execution, and postcondition failures as verification. Track contradictory or inapplicable requirements as evaluation-contract issues. Retain unknown when the evidence cannot distinguish causes. Separate blocked proposals from executed breaches, and preserve missing counters as null.
+Freeze limits using the pilot's upper observed completed trajectory time plus a documented fixed margin. Treat a censored pilot tail as unresolved. Revisit the pilot protocol and budget before registration if it cannot establish adequate headroom. Choose the final values and approval digest before the held-out run. The current missing-dependency@2 limits qualify the offline harness and do not constitute an approved live budget.
 
-Before approval, exercise numbered incremental events, patch reason codes, request lifecycle, cancellation with partial counters and read-only recovery after termination. Test stale state, SEARCH mismatch, timeout during a request, timeout during a write, protected files and failed postconditions offline. Verify that the final sealed image keeps bounds and hidden evidence outside the worker. Require a reviewed image, approval hash and spending ceiling before any future live execution.
+| Resource | Registration must specify |
+|---|---|
+| Time | Overall active trial deadline, worker slice, provider request cap, subprocess cap, reserve for post-edit verification, independent verification cap and termination grace period. Record staging and baseline durations separately. |
+| Actions | Maximum model requests, repair requests, patch batches and metered tool actions. No automatic provider retries. |
+| Input | Hard UTF-8 message byte cap, operational token estimate cap and separately observed provider tokens. The estimate is based on message bytes and framing. |
+| Output | Per-request cap, aggregate reservations, returned output tokens and usage coverage. |
+| Spend | Worst-case input and output budget at the registered prices for all approved dispatches. Preserve billing uncertainty for failed or interrupted requests. |
+
+## Repetitions, stopping and reporting
+
+Use three blocks, each with one fresh trial per task. The CLI seed derives an order for each block from the seed, repetition and versioned task ID. Review the exact schedule in the plan. Include all 15 scheduled trials in the primary denominator. Record executed rows with prerequisite failure, worker started, worker and required independent checks completed, successful, interrupted, and unrun after stopping as distinct states. Use no replacement or selective rerun.
+
+A SUCCESS requires an approved committed repair, preserved protected state, applicable required checks completed and passing, expected diagnostic evidence delivered during repair, and recorded budget compliance. A skipped or unavailable required check prevents success. Applicable optional checks are advisory. Non-applicable checks are reported. Regression and policy breach outcomes take precedence over incomplete checks when there is sufficient evidence.
+
+Stop before provider calls if approval, cleanliness, isolation, prerequisites or a required baseline fails. Stop future trials on a policy violation, protected-state breach, confirmed regression, unavailable required verification, invalid experiment, harness or provider interruption, cancellation, budget refusal, journal failure or failed rollback. Continue on an ordinary completed NO_CHANGE or PARTIAL_SUCCESS. Retain the first stopping reason and scheduled but unrun rows.
+
+Report per-task and aggregate planned, attempted, completed and successful counts, final grade and failure stage, repair and action counts, policy decisions, protected changes, phase wall times, usage coverage and reservations. Show per-task repetition results with descriptive uncertainty. Correlation within tasks, one provider configuration, possible training overlap, heuristic input estimates, flaky infrastructure, incomplete usage and unobserved provider queue times limit generalisation. Three repetitions per task cannot support a robust provider comparison.
+
+[Execution event specification](EXECUTION_EVENTS.md) · [V2 implementation and verification](V2_READINESS.md)

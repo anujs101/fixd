@@ -26,4 +26,4 @@ test("two type-correct repairs differ on the compiled export's held-out order ch
     } finally {
         await rm(scratch, { recursive: true, force: true });
     }
-}, 15_000);
+});

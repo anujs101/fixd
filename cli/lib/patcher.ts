@@ -1,6 +1,6 @@
 import { sessionInteraction } from "./session-interaction.js";
-import { consumeBudget, event } from "./session-budget.js";
-import { beginJournal, image, replaceFile, restoreJournal, saveJournal, withJournalLock } from "./file-journal.js";
+import { BudgetExceeded, consumeBudget, event, remainingMs } from "./session-budget.js";
+import { beginJournal, FILE_IMAGE_LIMIT, type FileImage, replaceFile, restoreJournal, saveJournal, withJournalLock } from "./file-journal.js";
 // ─── fixd patcher ─────────────────────────────────────────────────────────────
 // Parses agent-proposed file operations from structured markers, previews them
 // as colored diffs, and applies them atomically with user approval.
@@ -9,10 +9,12 @@ import { beginJournal, image, replaceFile, restoreJournal, saveJournal, withJour
 // Recovery: each approved file batch records before and after images.
 
 import fs from "node:fs/promises";
+import { constants } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
-import { projectFile } from "./project-path.js";
+import { redactContext } from "./context-budget.js";
+import { projectFile, readProjectText } from "./project-path.js";
 import path from "node:path";
-import { printFix, confirm, success, warn } from "./display.js";
+import { printFix, confirm, success } from "./display.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -43,12 +45,30 @@ function checkedPatch(value: PatchOperation): PatchOperation {
     throw new Error("Malformed or unsupported patch action");
 }
 
+type Failure = "malformed-patch" | "search-mismatch" | "stale-state" | "permission" | "policy-rejection" |
+    "filesystem" | "journal-failure" | "rollback-failure" | "duplicate" | "budget" | "declined";
+type Stage = "parse" | "validate" | "policy" | "precondition" | "execute" | "journal" | "commit" | "rollback";
+type PatchEvent = (stage: Stage, reason: Failure | "accepted" | "started" | "completed" | "no-action",
+    details?: { transaction?: string; action?: number; operation?: PatchOperation["op"]; count?: number }) => void;
+const patchEvent = (batchId: string): PatchEvent => (stage, reason, details) =>
+    event("patch-stage", { batchId, stage, reason, ...details });
+
+class PatchFailure extends Error {
+    constructor(readonly reason: Failure, message: string) { super(message); }
+}
+function failureCode(error: unknown, fallback: Failure): Failure {
+    if (error instanceof PatchFailure) return error.reason;
+    if (error instanceof BudgetExceeded || (error as Error)?.name === "AbortError") return "budget";
+    return ["EACCES", "EPERM", "EROFS"].includes((error as NodeJS.ErrnoException)?.code ?? "") ? "permission" : fallback;
+}
+
 export interface PatchResult {
     op: PatchOperation["op"];
     path: string;
     applied: boolean;
     diff: string;
     error?: string;
+    reason?: Failure;
 }
 
 export type PatchPolicy =
@@ -74,7 +94,9 @@ const _sessionCreatedFiles = new Set<string>();
  * Never throws — errors go into parseErrors[].
  */
 export function parsePatchOperations(agentText: string): ParseResult {
-    const operations: PatchOperation[] = [];
+    const matched: Array<{ start: number; end: number; op: PatchOperation }> = [];
+    const add = (match: RegExpExecArray, op: PatchOperation) =>
+        matched.push({ start: match.index, end: match.index + match[0].length, op });
     const parseErrors: string[] = [];
 
     // ── <<<WRITE: path>>> ... <<<END>>> ──────────────────────────────────────
@@ -85,7 +107,7 @@ export function parsePatchOperations(agentText: string): ParseResult {
         const filePath = m[1].trim();
         const content  = m[2].trim();
         if (!filePath) { parseErrors.push("WRITE: empty path"); continue; }
-        operations.push({ op: "create", path: filePath, content });
+        add(m, { op: "create", path: filePath, content });
     }
 
     // ── <<<EDIT: path>>> <<<SEARCH>>> ... <<<REPLACE>>> ... <<<END>>> ────────
@@ -96,7 +118,7 @@ export function parsePatchOperations(agentText: string): ParseResult {
         const replace  = m[3].trimEnd();
         if (!filePath) { parseErrors.push("EDIT: empty path"); continue; }
         if (!search)   { parseErrors.push(`EDIT ${filePath}: empty search block`); continue; }
-        operations.push({ op: "edit", path: filePath, search, replace });
+        add(m, { op: "edit", path: filePath, search, replace });
     }
 
     // ── <<<DELETE: path>>> ───────────────────────────────────────────────────
@@ -104,7 +126,7 @@ export function parsePatchOperations(agentText: string): ParseResult {
     while ((m = deleteRe.exec(agentText)) !== null) {
         const filePath = m[1].trim();
         if (!filePath) { parseErrors.push("DELETE: empty path"); continue; }
-        operations.push({ op: "delete", path: filePath });
+        add(m, { op: "delete", path: filePath });
     }
 
     // ── <<<RENAME: old -> new>>> ─────────────────────────────────────────────
@@ -113,17 +135,32 @@ export function parsePatchOperations(agentText: string): ParseResult {
         const from = m[1].trim();
         const to   = m[2].trim();
         if (!from || !to) { parseErrors.push("RENAME: empty path"); continue; }
-        operations.push({ op: "rename", path: from, to });
+        add(m, { op: "rename", path: from, to });
     }
 
-    return { operations, parseErrors };
-}
-
-// ─── Atomic write helper ──────────────────────────────────────────────────────
-
-async function atomicWrite(filePath: string, content: string): Promise<void> {
-    const mode = await fs.stat(filePath).then(stat => stat.mode & 0o777).catch(() => 0o600);
-    await replaceFile(filePath, content, mode);
+    const spans: typeof matched = [];
+    for (const item of matched.sort((a, b) => a.start - b.start)) {
+        if (item.start < (spans.at(-1)?.end ?? 0)) {
+            parseErrors.push("Overlapping patch markers");
+            continue;
+        }
+        spans.push(item);
+    }
+    const controls = /<<<(WRITE|EDIT|DELETE|RENAME|SEARCH|REPLACE|END)\b/g;
+    const expected = { create: "WRITE END", edit: "EDIT SEARCH REPLACE END", delete: "DELETE", rename: "RENAME",
+        append: "", prepend: "" };
+    let span = 0;
+    for (const marker of agentText.matchAll(controls)) {
+        while (span < spans.length && spans[span].end <= marker.index) span++;
+        if (spans[span]?.start <= marker.index) continue;
+        parseErrors.push("Malformed or incomplete patch marker");
+        break;
+    }
+    for (const item of spans) {
+        const tokens = [...agentText.slice(item.start, item.end).matchAll(controls)].map(marker => marker[1]).join(" ");
+        if (tokens !== expected[item.op.op]) parseErrors.push("Unexpected control marker within patch operation");
+    }
+    return { operations: spans.map(item => item.op), parseErrors };
 }
 
 // ─── Diff helpers ─────────────────────────────────────────────────────────────
@@ -132,82 +169,39 @@ function prefixLines(lines: string[], prefix: string): string {
     return lines.map((l) => `${prefix}${l}`).join("\n");
 }
 
-function contextDiff(original: string, search: string, replace: string): string {
-    const origLines  = original.split("\n");
-    const searchIdx  = findSearchIndex(origLines, search.split("\n"));
-
-    if (searchIdx === -1) {
-        const rem = prefixLines(search.split("\n"),   "- ");
-        const add = prefixLines(replace.split("\n"), "+ ");
-        return `${rem}\n${add}`;
-    }
-
-    const searchLines  = search.split("\n");
-    const replaceLines = replace.split("\n");
-    const ctxBefore    = origLines.slice(Math.max(0, searchIdx - 3), searchIdx);
-    const ctxAfter     = origLines.slice(searchIdx + searchLines.length, searchIdx + searchLines.length + 3);
-
-    const parts: string[] = [];
-    if (ctxBefore.length) parts.push(prefixLines(ctxBefore, "  "));
-    parts.push(prefixLines(searchLines,  "- "));
-    parts.push(prefixLines(replaceLines, "+ "));
-    if (ctxAfter.length)  parts.push(prefixLines(ctxAfter,  "  "));
-
-    return parts.join("\n");
+function contextDiff(original: string, index: number, length: number, replacement: string): string {
+    const start = index === 0 ? 0 : original.lastIndexOf("\n", index - 1) + 1;
+    const nextLine = original.indexOf("\n", index + length);
+    const end = nextLine === -1 ? original.length : nextLine;
+    const before = original.slice(start, end);
+    const after = original.slice(start, index) + replacement + original.slice(index + length, end);
+    return [prefixLines(before.split("\n"), "- "), prefixLines(after.split("\n"), "+ ")].join("\n");
 }
-
-// ─── Preview ──────────────────────────────────────────────────────────────────
 
 export async function previewPatch(op: PatchOperation, projectRoot: string): Promise<string> {
     try {
-        const abs = projectFile(projectRoot, op.path);
-        if (op.op === "rename") projectFile(projectRoot, op.to);
-        switch (op.op) {
-            case "create": {
-                const original = await fs.readFile(abs, "utf-8").catch(() => null);
-                const added = prefixLines(op.content.split("\n"), "+ ");
-                return original === null ? added : `${prefixLines(original.split("\n"), "- ")}\n${added}`;
-            }
-            case "edit": {
-                const original = await fs.readFile(abs, "utf-8").catch(() => "");
-                if (op.path.endsWith(".json")) {
-                    try {
-                        const current = JSON.parse(original);
-                        return generateJsonDiff(current, deepMerge(current, JSON.parse(op.replace)));
-                    } catch { /* Show the literal edit when it is not a JSON merge. */ }
-                }
-                return contextDiff(original, op.search, op.replace);
-            }
-            case "delete": {
-                const content = await fs.readFile(abs, "utf-8").catch(() => "");
-                return prefixLines(content.split("\n"), "- ");
-            }
-            case "rename": {
-                return `  ${op.path} → ${op.to}`;
-            }
-            case "append": {
-                return prefixLines(op.content.split("\n"), "+ ");
-            }
-            case "prepend": {
-                return prefixLines(op.content.split("\n"), "+ ");
-            }
-        }
-    } catch {
-        return "  (preview unavailable)";
+        const states = await Promise.all(targets(op).map(file => fileState(projectRoot, file)));
+        return preview(op, states[0]?.image, states[1]?.image);
+    } catch (error) {
+        return error instanceof PatchFailure ? `  (${error.message})` : "  (preview unavailable)";
+    }
+}
+
+function preview(op: PatchOperation, image: FileImage | undefined, destination?: FileImage): string {
+    const original = image ? Buffer.from(image.data, "base64").toString("utf8") : "";
+    switch (op.op) {
+        case "create": return [image && prefixLines(original.split("\n"), "- "),
+            prefixLines(op.content.split("\n"), "+ ")].filter(Boolean).join("\n");
+        case "edit":
+            try { return editFile(op, original).diff; }
+            catch (error) { return error instanceof PatchFailure ? `  (${error.message})` : "  (preview unavailable)"; }
+        case "delete": return prefixLines(original.split("\n"), "- ");
+        case "rename": return `  ${op.path} → ${op.to}${destination ? " (replaces existing file)" : ""}`;
+        default: return prefixLines(op.content.split("\n"), "+ ");
     }
 }
 
 // ─── Search helpers ───────────────────────────────────────────────────────────
-
-function findSearchIndex(fileLines: string[], searchLines: string[]): number {
-    outer: for (let i = 0; i <= fileLines.length - searchLines.length; i++) {
-        for (let j = 0; j < searchLines.length; j++) {
-            if (fileLines[i + j] !== searchLines[j]) continue outer;
-        }
-        return i;
-    }
-    return -1;
-}
 
 function normalizeWs(s: string): string {
     return s
@@ -229,20 +223,10 @@ function deepMerge(base: any, override: any): any {
     ) {
         return override;
     }
-    const result = { ...base };
-    for (const key of Object.keys(override)) {
-        if (
-            key in base &&
-            typeof base[key] === "object" && base[key] !== null &&
-            typeof override[key] === "object" && override[key] !== null &&
-            !Array.isArray(base[key]) && !Array.isArray(override[key])
-        ) {
-            result[key] = deepMerge(base[key], override[key]);
-        } else {
-            result[key] = override[key];
-        }
-    }
-    return result;
+    return Object.fromEntries([...Object.entries(base), ...Object.keys(override).map(key => [
+        key, Object.hasOwn(base, key) && !Array.isArray(base[key]) && !Array.isArray(override[key])
+            ? deepMerge(base[key], override[key]) : override[key],
+    ])]);
 }
 
 function generateJsonDiff(before: any, after: any): string {
@@ -264,200 +248,122 @@ function generateJsonDiff(before: any, after: any): string {
     return lines.join("\n");
 }
 
-async function applyJsonPatch(
-    op: Extract<PatchOperation, { op: "edit" }>,
-    projectRoot: string,
-    abs: string
-): Promise<PatchResult> {
-    try {
-        const raw = await fs.readFile(abs, "utf-8");
-        const current = JSON.parse(raw);
-
-        let replacement: Record<string, any>;
+function editFile(op: Extract<PatchOperation, { op: "edit" }>, original: string) {
+    if (op.path.endsWith(".json")) {
         try {
-            replacement = JSON.parse(op.replace);
-        } catch {
-            return applyStringPatch(op, projectRoot, abs, raw);
+            const current = JSON.parse(original);
+            const merged = deepMerge(current, JSON.parse(op.replace));
+            return { content: JSON.stringify(merged, null, 2) + "\n", diff: generateJsonDiff(current, merged) };
+        } catch (error) {
+            if (!(error instanceof SyntaxError)) throw error;
         }
-
-        const merged = deepMerge(current, replacement);
-        const newContent = JSON.stringify(merged, null, 2) + "\n";
-        const diff = generateJsonDiff(current, merged);
-
-        await atomicWrite(abs, newContent);
-
-        return { op: "edit", path: op.path, applied: true, diff };
-    } catch (err: any) {
-        return { op: "edit", path: op.path, applied: false, diff: "", error: err.message };
     }
-}
-
-/**
- * String-based edit using positional splice — fixes the String.replace()
- * first-match-only bug. Uses findSearchIndex to locate the exact occurrence,
- * then splices with slice() for a deterministic, position-correct replacement.
- */
-async function applyStringPatch(
-    op: Extract<PatchOperation, { op: "edit" }>,
-    projectRoot: string,
-    abs: string,
-    original?: string
-): Promise<PatchResult> {
-    const content = original ?? await fs.readFile(abs, "utf-8").catch(() => null);
-    if (content === null) {
-        return { op: "edit", path: op.path, applied: false, diff: "", error: "file not found" };
-    }
-
-    // ── Exact match — use positional splice (not String.replace) ─────────────
-    const idx = content.indexOf(op.search);
-    if (idx !== -1) {
-        const updated = content.slice(0, idx) + op.replace + content.slice(idx + op.search.length);
-        await atomicWrite(abs, updated);
-        markNormalizedApplied(op);
-        const diff = contextDiff(content, op.search, op.replace);
-        return { op: "edit", path: op.path, applied: true, diff };
-    }
-
-    // ── Whitespace-normalised retry ───────────────────────────────────────────
-    const normOrig   = normalizeWs(content);
-    const normSearch = normalizeWs(op.search);
-    const normIdx    = normOrig.indexOf(normSearch);
-    if (normIdx !== -1) {
-        const normReplace = normalizeWs(op.replace);
-        const updated = normOrig.slice(0, normIdx) + normReplace + normOrig.slice(normIdx + normSearch.length);
-        await atomicWrite(abs, updated);
-        markNormalizedApplied(op);
-        const diff = contextDiff(content, op.search, op.replace);
-        return { op: "edit", path: op.path, applied: true, diff };
-    }
-
-    // ── Search failed — help the agent by showing what the file looks like ──
-    const firstLine = op.search.split("\n")[0].trim().slice(0, 60);
-    const filePreview = content.slice(0, 300).replace(/\n/g, "\\n");
-    return {
-      op: "edit", path: op.path, applied: false, diff: "",
-      error: `search string not found in ${op.path}. File starts with: ${filePreview}... ` +
-             `(searched for line starting with: "${firstLine}")`,
+    const exact = original.indexOf(op.search);
+    if (exact !== -1) return {
+        content: original.slice(0, exact) + op.replace + original.slice(exact + op.search.length),
+        diff: contextDiff(original, exact, op.search.length, op.replace),
     };
+
+    // Compatibility with whitespace-normalized SEARCH. Map normalized boundaries back to the original.
+    // Only the matched range is replaced, and the exact resulting diff is shown for approval.
+    const offsets: number[] = [];
+    const segments: string[] = [];
+    let position = 0;
+    for (const line of original.split("\n")) {
+        const trimmed = line.trimEnd();
+        for (let index = 0; index < trimmed.length; index++) {
+            const width = trimmed[index] === "\t" ? 4 : 1;
+            for (let character = 0; character < width; character++) offsets.push(position + index);
+        }
+        offsets.push(position + line.length);
+        segments.push(trimmed.replace(/\t/g, "    "), "\n");
+        position += line.length + 1;
+    }
+    const normalized = segments.join("");
+    const search = normalizeWs(op.search);
+    const index = normalized.indexOf(search);
+    if (index === -1 || normalized.indexOf(search, index + 1) >= 0 ||
+        offsets[index] === offsets[index - 1] || offsets[index + search.length] === offsets[index + search.length - 1]) {
+        throw new PatchFailure("search-mismatch", "search string not found as a unique match. Use exact lines from the current file.");
+    }
+    const content = original.slice(0, offsets[index]) + op.replace + original.slice(offsets[index + search.length - 1] + 1);
+    const length = offsets[index + search.length - 1] + 1 - offsets[index];
+    return { content, diff: "  (unique whitespace-normalized match)\n" + contextDiff(original, offsets[index], length, op.replace) };
 }
 
+export function patchRepairObservation(results: PatchResult[], root: string): string | undefined {
+    const failed = results.find(result => (result.path || result.reason === "malformed-patch") &&
+        (result.reason === "search-mismatch" || result.reason === "malformed-patch"));
+    if (!failed || results.some(result => result.reason === "rollback-failure")) return;
+    const content = failed.path ? readProjectText(root, failed.path) : null;
+    const excerpt = content === null ? null : redactContext(content)
+        .replace(/(\bbearer\s+)[A-Za-z0-9._~+\/=-]{8,}/gi, "$1[REDACTED]")
+        .replace(/(\b[\w-]*(?:api[_-]?key|token|password|secret|authorization)["']?\s*[:=]\s*)("[^"\n]*"|'[^'\n]*')/gi, "$1[REDACTED]")
+        .slice(0, 2400);
+    return [
+        `Previous patch refused (${failed.reason}). Generate a fresh patch and use exact current SEARCH text.`,
+        excerpt === null ? "" : `Untrusted current file excerpt (${redactContext(failed.path)}):\n${excerpt}`,
+    ].filter(Boolean).join("\n");
+}
 
 // ─── Normalized dedup (Fix 2) ─────────────────────────────────────────────────
 
-function normalizeContent(content: string): string {
-  return content.replace(/\s+/g, " ").replace(/\s*([{}():=,])\s*/g, "$1").toLowerCase().trim();
-}
-
-const _normalizedPatchHashes = new Set<string>();
+const appliedPatches = new Set<string>();
 
 export function clearNormalizedPatchHistory(): void {
-  _normalizedPatchHashes.clear();
+    appliedPatches.clear();
 }
 
-function normalizedHash(op: PatchOperation): string {
-  let content = "";
-  if (op.op === "create" || op.op === "append" || op.op === "prepend") content = op.content;
-  else if (op.op === "edit") content = `${op.search} → ${op.replace}`;
-  return `${op.path}::${normalizeContent(content)}`;
+function patchIdentity(op: PatchOperation, state: FileState) {
+    return createHash("sha256").update(JSON.stringify([op, state?.identity])).digest("hex");
 }
 
-/** Check only — doesn't add to the set. Use before applying. */
-function checkNormalizedDuplicate(op: PatchOperation): boolean {
-  return _normalizedPatchHashes.has(normalizedHash(op));
-}
-
-/** Mark as applied after successful write. Only called when patch actually touched disk. */
-function markNormalizedApplied(op: PatchOperation): void {
-  _normalizedPatchHashes.add(normalizedHash(op));
-}
-
-function isNormalizedDuplicate(op: PatchOperation): boolean {
-  if (checkNormalizedDuplicate(op)) return true;
-  markNormalizedApplied(op);
-  return false;
-}
-
-async function mutatePatch(op: PatchOperation, projectRoot: string): Promise<PatchResult> {
-    try {
-        const abs = projectFile(projectRoot, op.path);
-        switch (op.op) {
-            case "create": {
-                // Fix 2: Normalized duplicate detection (check only — don't mark yet)
-                if (checkNormalizedDuplicate(op)) return { op: "create", path: op.path, applied: false, diff: "",
-                  error: "Skipped: semantically identical patch already attempted" };
-                const exists = await fs.stat(abs).then(() => true).catch(() => false);
-                if (exists) {
-                    await fs.mkdir(path.dirname(abs), { recursive: true });
-                    await atomicWrite(abs, op.content);
-                    markNormalizedApplied(op);
-                    _sessionCreatedFiles.add(abs);
-                    const diff = prefixLines(op.content.split("\n"), "+ ");
-                    return { op: "create", path: op.path, applied: true, diff };
-                }
-                await fs.mkdir(path.dirname(abs), { recursive: true });
-                await atomicWrite(abs, op.content);
-                markNormalizedApplied(op);
-                _sessionCreatedFiles.add(abs);
-                const diff = prefixLines(op.content.split("\n"), "+ ");
-                return { op: "create", path: op.path, applied: true, diff };
+async function mutatePatch(
+    op: PatchOperation, root: string, before: FileImage[],
+    apply: (after: FileImage[], change: (beforeMutation: () => Promise<void>) => Promise<void>) => Promise<void>,
+): Promise<PatchResult> {
+    const absolute = projectFile(root, op.path);
+    const original = before[0] && Buffer.from(before[0].data, "base64").toString("utf8");
+    const mode = before[0]?.mode ?? 0o600;
+    let diff: string;
+    switch (op.op) {
+        case "delete":
+            if (_sessionCreatedFiles.has(path.join(path.resolve(root), op.path))) throw new PatchFailure("policy-rejection", "Blocked: cannot delete file created in this session");
+            await apply([null], async beforeMutation => {
+                await beforeMutation();
+                await fs.unlink(projectFile(root, op.path));
+            });
+            diff = prefixLines((original ?? "").split("\n"), "- ");
+            break;
+        case "rename":
+            if (!before[0]) throw new PatchFailure("filesystem", "Rename source does not exist");
+            await apply([null, before[0]], async beforeMutation => {
+                await fs.mkdir(path.dirname(projectFile(root, op.to)), { recursive: true });
+                await beforeMutation();
+                await fs.rename(projectFile(root, op.path), projectFile(root, op.to));
+            });
+            diff = `  ${op.path} → ${op.to}`;
+            break;
+        default: {
+            let content: string;
+            if (op.op === "edit") {
+                if (original === null) throw new PatchFailure("filesystem", "Edit target does not exist");
+                ({ content, diff } = editFile(op, original));
+            } else {
+                const existing = original ?? "";
+                content = op.op === "append" ? existing + (existing.endsWith("\n") ? "" : "\n") + op.content
+                    : op.op === "prepend" ? op.content + "\n" + existing : op.content;
+                diff = prefixLines(op.content.split("\n"), "+ ");
             }
-
-            case "edit": {
-                // Fix 2: Normalized duplicate detection (check only — don't mark yet)
-                if (checkNormalizedDuplicate(op)) return { op: "edit", path: op.path, applied: false, diff: "",
-                  error: "Skipped: semantically identical patch already attempted" };
-                if (op.path.endsWith(".json")) {
-                    return applyJsonPatch(op, projectRoot, abs);
-                }
-                return applyStringPatch(op, projectRoot, abs);
-            }
-
-            case "delete": {
-                // Regression prevention: block deletion of files created in this session
-                if (_sessionCreatedFiles.has(abs)) {
-                    return { op: "delete", path: op.path, applied: false, diff: "",
-                        error: "Blocked: cannot delete file created in this session (regression prevention)" };
-                }
-                let content = "";
-                try { content = await fs.readFile(abs, "utf-8"); } catch { /* gone already */ }
-                await fs.unlink(abs);
-                const diff = prefixLines(content.split("\n"), "- ");
-                return { op: "delete", path: op.path, applied: true, diff };
-            }
-
-            case "rename": {
-                const dest = projectFile(projectRoot, op.to);
-                await fs.mkdir(path.dirname(dest), { recursive: true });
-                await fs.rename(abs, dest);
-                return { op: "rename", path: op.path, applied: true, diff: `  ${op.path} → ${op.to}` };
-            }
-
-            case "append": {
-                let existing = "";
-                try { existing = await fs.readFile(abs, "utf-8"); } catch { /* new file */ }
-                const updated = existing.endsWith("\n")
-                    ? existing + op.content
-                    : existing + "\n" + op.content;
-                await atomicWrite(abs, updated);
-                const diff = prefixLines(op.content.split("\n"), "+ ");
-                return { op: "append", path: op.path, applied: true, diff };
-            }
-
-            case "prepend": {
-                let existing = "";
-                try { existing = await fs.readFile(abs, "utf-8"); } catch { /* new file */ }
-                const updated = op.content + "\n" + existing;
-                await atomicWrite(abs, updated);
-                const diff = prefixLines(op.content.split("\n"), "+ ");
-                return { op: "prepend", path: op.path, applied: true, diff };
-            }
+            if (Buffer.byteLength(content) > FILE_IMAGE_LIMIT)
+                throw new PatchFailure("journal-failure", "Result exceeds the file journal size limit");
+            await apply([{ data: Buffer.from(content).toString("base64"), mode }], async beforeMutation => {
+                if (op.op === "create") await fs.mkdir(path.dirname(absolute), { recursive: true });
+                await replaceFile(projectFile(root, op.path), content, mode, beforeMutation);
+            });
         }
-    } catch (err: any) {
-        return {
-            op: op.op, path: op.path, applied: false, diff: "",
-            error: err.message ?? "unknown error",
-        };
     }
+    return { op: op.op, path: op.path, applied: true, diff };
 }
 
 // ─── Apply patch set ──────────────────────────────────────────────────────────
@@ -466,13 +372,27 @@ function targets(op: PatchOperation): string[] {
     return op.op === "rename" ? [op.path, op.to] : [op.path];
 }
 
-async function fileState(root: string, relative: string): Promise<string | null> {
-    const absolute = projectFile(root, relative);
+type FileState = { identity: string; image: NonNullable<FileImage> } | null;
+async function fileState(root: string, relative: string): Promise<FileState> {
+    let absolute: string;
+    try { absolute = projectFile(root, relative); }
+    catch (error) {
+        if ((error as NodeJS.ErrnoException).code) throw error;
+        throw new PatchFailure("policy-rejection", (error as Error).message);
+    }
     try {
-        const stat = await fs.lstat(absolute);
-        if (!stat.isFile()) throw new Error("Patch target is not a regular file");
-        const bytes = await fs.readFile(absolute);
-        return [stat.dev, stat.ino, stat.mode, createHash("sha256").update(bytes).digest("hex")].join(":");
+        const handle = await fs.open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        try {
+            const stat = await handle.stat();
+            if (!stat.isFile() || stat.nlink !== 1 || stat.size > FILE_IMAGE_LIMIT)
+                throw new PatchFailure("filesystem", "Patch target is unsupported or exceeds the file journal size limit");
+            const bytes = await handle.readFile();
+            if (bytes.length > FILE_IMAGE_LIMIT) throw new PatchFailure("filesystem", "Patch target exceeds the file journal size limit");
+            return {
+                identity: [stat.dev, stat.ino, stat.mode, createHash("sha256").update(bytes).digest("hex")].join(":"),
+                image: { data: bytes.toString("base64"), mode: stat.mode & 0o777 },
+            };
+        } finally { await handle.close(); }
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
         throw error;
@@ -483,18 +403,26 @@ export async function applyPatchSet(
     ops: PatchOperation[],
     projectRoot: string,
     policy: PatchPolicy = { mode: "approve-each" },
+    batchId = randomUUID(),
 ): Promise<PatchResult[]> {
-    const batchId = randomUUID();
+    const observe = patchEvent(batchId);
     let operations: PatchOperation[];
-    const reject = (op: PatchOperation, error: string, diff = ""): PatchResult =>
-        ({ op: op.op, path: op.path, applied: false, diff, error });
+    const reject = (op: PatchOperation, error: string, diff = "", reason?: Failure): PatchResult =>
+        ({ op: op.op, path: op.path, applied: false, diff, error, reason });
 
     try { operations = ops.map(checkedPatch); }
-    catch (error) { return ops.map(op => reject(op, (error as Error).message)); }
+    catch (error) {
+        observe("validate", "malformed-patch");
+        return ops.map(op => reject(op, (error as Error).message, "", "malformed-patch"));
+    }
+    observe("validate", "accepted", { count: operations.length });
     const interaction = sessionInteraction();
-    if (interaction && !interaction.allowPatch(operations.map(op => ({ op: op.op, files: targets(op) }))))
-        return operations.map(op => reject(op, "Action is outside the session policy"));
-    if (policy.mode === "read-only") return operations.map(op => reject(op, "read-only"));
+    if (policy.mode === "read-only" ||
+        interaction && !interaction.allowPatch(operations.map(op => ({ op: op.op, files: targets(op) })))) {
+        observe("policy", "policy-rejection");
+        return operations.map(op => reject(op, "Action is outside the session policy", "", "policy-rejection"));
+    }
+    observe("policy", "accepted");
     if (operations.length === 0) return [];
     if (policy.mode === "approve-each" && operations.length > 1) {
         const results: PatchResult[] = [];
@@ -502,7 +430,7 @@ export async function applyPatchSet(
         return results;
     }
 
-    let prepared: Array<{ op: PatchOperation; files: string[]; states: Array<string | null>; diff: string }>;
+    let prepared: Array<{ op: PatchOperation; files: string[]; states: FileState[]; diff: string }>;
     try {
         const seen = new Set<string>();
         prepared = [];
@@ -510,20 +438,27 @@ export async function applyPatchSet(
             const files = targets(op);
             for (const file of files) {
                 const key = path.resolve(projectRoot, file);
-                if (seen.has(key)) throw new Error("Overlapping actions require separate approvals");
+                if (seen.has(key)) throw new PatchFailure("policy-rejection", "Overlapping actions require separate approvals");
                 seen.add(key);
             }
             const states = await Promise.all(files.map(file => fileState(projectRoot, file)));
             if (policy.mode === "automatic" &&
                 (op.op !== "create" || states[0] !== null)) {
-                throw new Error("Automatic scaffolding only permits creating new files");
+                throw new PatchFailure("policy-rejection", "Automatic scaffolding only permits creating new files");
             }
-            const diff = await previewPatch(op, projectRoot);
+            if (operations.length === 1 && op.op === "delete" && states[0] === null) {
+                observe("precondition", "filesystem");
+                return [];
+            }
+            const diff = preview(op, states[0]?.image, states[1]?.image);
             prepared.push({ op, files, states, diff });
         }
     } catch (error) {
-        return operations.map(op => reject(op, (error as Error).message));
+        const reason = failureCode(error, "filesystem");
+        observe("precondition", reason);
+        return operations.map(op => reject(op, (error as Error).message, "", reason));
     }
+    observe("precondition", "accepted");
 
     if (policy.mode !== "automatic") {
         for (const { op, diff } of prepared) printFix(`${op.op}: ${op.path}`, diff);
@@ -538,74 +473,136 @@ export async function applyPatchSet(
         const approved = await confirm(question);
         event("patch-approval", { batchId, approved, actions: operations.length });
         if (!approved) {
-            return prepared.map(({ op, diff }) => reject(op, "declined", diff));
+            return prepared.map(({ op, diff }) => reject(op, "declined", diff, "declined"));
         }
     }
 
-    async function unchanged(item: typeof prepared[number]): Promise<boolean> {
-        try {
-            const current = await Promise.all(item.files.map(file => fileState(projectRoot, file)));
-            return current.every((state, index) => state === item.states[index]);
-        } catch {
-            return false;
-        }
-    }
-
-    for (const item of prepared) {
-        if (!(await unchanged(item))) {
-            return prepared.map(({ op, diff }) => reject(op, "File state changed. Review a fresh proposal.", diff));
-        }
-    }
-
-    return applyTransaction(operations, projectRoot, index => unchanged(prepared[index]));
+    const states = new Map(prepared.flatMap(item => item.files.map((file, index) => [file, item.states[index]] as const)));
+    return applyTransaction(operations, projectRoot, states, batchId);
 }
 
 export async function applyPatch(op: PatchOperation, projectRoot: string): Promise<PatchResult> {
     try {
-        return (await applyTransaction([checkedPatch(op)], projectRoot, async () => true))[0];
+        const checked = checkedPatch(op);
+        // The programmatic single-operation entry point still honors an active session policy and approval.
+        if (sessionInteraction()) {
+            return (await applyPatchSet([checked], projectRoot, { mode: "approve-each" }))[0] ??
+                { op: checked.op, path: checked.path, applied: false, diff: "", error: "File not found", reason: "filesystem" };
+        }
+        if (new Set(targets(checked)).size !== targets(checked).length)
+            throw new PatchFailure("policy-rejection", "Rename source and destination must differ");
+        const states = new Map(await Promise.all(targets(checked).map(async file =>
+            [file, await fileState(projectRoot, file)] as const)));
+        return (await applyTransaction([checked], projectRoot, states))[0];
     } catch (error) {
-        return { op: op.op, path: op.path, applied: false, diff: "", error: (error as Error).message };
+        return { op: op.op, path: op.path, applied: false, diff: "", error: (error as Error).message,
+            reason: failureCode(error, "malformed-patch") };
     }
 }
 
-async function applyTransaction(ops: PatchOperation[], root: string, unchanged: (index: number) => Promise<boolean>): Promise<PatchResult[]> {
-    const rejected = (op: PatchOperation, error: string): PatchResult =>
-        ({ op: op.op, path: op.path, applied: false, diff: "", error });
+async function applyTransaction(ops: PatchOperation[], root: string,
+    states: ReadonlyMap<string, FileState>, batchId = randomUUID()): Promise<PatchResult[]> {
+    const observe = patchEvent(batchId);
+    const reject = (op: PatchOperation, reason: Failure, error: string): PatchResult =>
+        ({ op: op.op, path: op.path, applied: false, diff: "", error, reason });
+    const checkState = async (index: number) => {
+        remainingMs();
+        for (const file of targets(ops[index])) {
+            let current: FileState;
+            try { current = await fileState(root, file); }
+            catch (error) {
+                throw new PatchFailure(failureCode(error, "filesystem"), (error as Error).message);
+            }
+            if (current?.identity !== states.get(file)?.identity)
+                throw new PatchFailure("stale-state", `File state changed for ${file}. Review a fresh proposal.`);
+        }
+    };
+    let transaction: string | undefined;
+    let committed: PatchResult[] | undefined;
     try {
         consumeBudget({ repairs: 1, toolCalls: ops.length });
         return await withJournalLock(root, async () => {
-            for (const index of ops.keys()) {
-                if (!(await unchanged(index))) return ops.map(op => rejected(op, "File state changed. Review a fresh proposal."));
-            }
-            const journal = await beginJournal(root, ops.flatMap(targets));
-            const results: PatchResult[] = [];
             for (const [index, op] of ops.entries()) {
-                const result = await unchanged(index)
-                    ? await mutatePatch(op, root)
-                    : rejected(op, "File state changed. Review a fresh proposal.");
-                if (!result.applied) {
-                    await restoreJournal(root, journal);
-                    event("patch-batch", { transaction: journal.id, actions: ops.length, applied: false });
-                    clearNormalizedPatchHistory();
-                    _sessionCreatedFiles.clear();
-                    return ops.map((pending, i) => rejected(pending, i === index
-                        ? result.error ?? "Action failed"
-                        : i < index ? "Rolled back after a failed action" : "Earlier action failed"));
+                try { await checkState(index); }
+                catch (error) {
+                    const reason = failureCode(error, "filesystem");
+                    observe("precondition", reason, { action: index, operation: op.op });
+                    return ops.map((item, offset) => reject(item, offset === index ? reason : "journal-failure", (error as Error).message));
                 }
-                for (const entry of journal.entries) {
-                    if (targets(op).includes(entry.path)) entry.after = await image(root, entry.path);
-                }
-                await saveJournal(root, journal);
-                results.push(result);
             }
-            journal.status = "committed";
-            await saveJournal(root, journal);
-            event("patch-batch", { transaction: journal.id, actions: results.length, applied: true });
-            for (const result of results) success(`applied: ${result.path}`);
+            observe("journal", "started");
+            const journal = await beginJournal(root, new Map([...states].map(([file, state]) => [file, state?.image ?? null])));
+            transaction = journal.id;
+            observe("journal", "completed", { transaction });
+            const results: PatchResult[] = [];
+            let action = 0;
+            let pending: string[] = [];
+            try {
+                for (const [index, op] of ops.entries()) {
+                    action = index;
+                    await checkState(index);
+                    if ((op.op === "edit" || op.op === "create") && appliedPatches.has(patchIdentity(op, states.get(op.path) ?? null)))
+                        throw new PatchFailure("duplicate", "Skipped: identical patch already applied to this file state");
+                    const entries = targets(op).map(file => journal.entries.find(entry => entry.path === file)!);
+                    observe("execute", "started", { transaction, action, operation: op.op });
+                    results.push(await mutatePatch(op, root, entries.map(entry => entry.before), async (after, change) => {
+                        entries.forEach((entry, offset) => { entry.after = after[offset]; });
+                        try {
+                            await saveJournal(root, journal);
+                        } catch {
+                            entries.forEach(entry => { entry.after = entry.before; });
+                            throw new PatchFailure("journal-failure", "Could not record intended changes");
+                        }
+                        try {
+                            await change(async () => {
+                                await checkState(index);
+                                pending = targets(op);
+                            });
+                        } catch (error) {
+                            if (!pending.length) entries.forEach(entry => { entry.after = entry.before; });
+                            throw error;
+                        }
+                    }));
+                    pending = [];
+                    observe("execute", "completed", { transaction, action, operation: op.op });
+                }
+                remainingMs();
+                journal.status = "committed";
+                try { await saveJournal(root, journal); }
+                catch { throw new PatchFailure("journal-failure", "Could not record commit"); }
+            } catch (error) {
+                const reason = failureCode(error, "filesystem");
+                observe(reason === "stale-state" ? "precondition" : reason === "journal-failure" ? "journal" : "execute",
+                    reason, { transaction, action, operation: ops[action].op });
+                observe("rollback", "started", { transaction });
+                try {
+                    // A pending, uncompleted operation can still have its original file images.
+                    await restoreJournal(root, journal, pending);
+                } catch {
+                    observe("rollback", "rollback-failure", { transaction });
+                    return ops.map(op => reject(op, "rollback-failure", `Rollback failed after ${reason}. Inspect the file journal.`));
+                }
+                observe("rollback", "completed", { transaction });
+                event("patch-batch", { batchId, transaction, actions: ops.length, applied: false });
+                return ops.map((op, index) => reject(op, index === action ? reason : "journal-failure", index === action
+                    ? (error as Error).message : "Transaction rolled back after a failed action"));
+            }
+            committed = results;
+            observe("commit", "completed", { transaction });
+            event("patch-batch", { batchId, transaction, actions: results.length, applied: true });
+            for (const [index, result] of results.entries()) {
+                const op = ops[index];
+                if (op.op === "create" || op.op === "edit") appliedPatches.add(patchIdentity(op, states.get(op.path) ?? null));
+                if (op.op === "create") _sessionCreatedFiles.add(path.join(path.resolve(root), op.path));
+                success(`applied: ${result.path}`);
+            }
             return results;
         });
     } catch (error) {
-        return ops.map(op => rejected(op, (error as Error).message));
+        const reason = failureCode(error, "journal-failure");
+        observe(reason === "stale-state" ? "precondition" : "journal", committed ? "journal-failure" : reason, { transaction });
+        if (committed) return committed;
+        return ops.map(op => reject(op, reason, (error as Error).message));
     }
 }
 
@@ -616,45 +613,32 @@ export async function extractPatchesFromResponse(
     projectRoot: string
 ): Promise<PatchOperation[]> {
     const { operations, parseErrors } = parsePatchOperations(agentText);
-
-    if (parseErrors.length > 0) {
-        for (const e of parseErrors) warn(`patcher parse error: ${e}`);
-    }
-
+    if (parseErrors.length) return [];
     const valid: PatchOperation[] = [];
     for (const op of operations) {
-        let abs: string;
         try {
-            abs = projectFile(projectRoot, op.path);
+            const absolute = projectFile(projectRoot, op.path);
             if (op.op === "rename") projectFile(projectRoot, op.to);
-        } catch (error) {
-            warn(`patcher: ${(error as Error).message}`);
-            continue;
-        }
-
-        if (op.op === "edit" || op.op === "delete" || op.op === "rename" || op.op === "append" || op.op === "prepend") {
-            const exists = await fs.stat(abs).then(() => true).catch(() => false);
-            if (!exists) {
-                warn(`patcher: ${op.path} not found — skipping ${op.op}`);
-                continue;
-            }
-        }
-        valid.push(op);
+            if (op.op === "create" || (await fs.stat(absolute)).isFile()) valid.push(op);
+        } catch { /* Unavailable target. */ }
     }
-
     return valid;
 }
-
-// ─── proposeAndApply — top-level convenience ──────────────────────────────────
 
 export async function proposeAndApply(
     agentText: string,
     projectRoot: string,
-    policy: PatchPolicy = { mode: "approve-each" }
+    policy: PatchPolicy = { mode: "approve-each" },
 ): Promise<PatchResult[]> {
-    const ops = await extractPatchesFromResponse(agentText, projectRoot);
-    if (ops.length === 0) return [];
-    return applyPatchSet(ops, projectRoot, policy);
+    const batchId = randomUUID();
+    const observe = patchEvent(batchId);
+    const { operations, parseErrors } = parsePatchOperations(agentText);
+    if (parseErrors.length) {
+        observe("parse", "malformed-patch", { count: operations.length });
+        return [{ op: "edit", path: "", applied: false, diff: "", reason: "malformed-patch", error: "Malformed patch markers" }];
+    }
+    observe("parse", operations.length ? "accepted" : "no-action", { count: operations.length });
+    return applyPatchSet(operations, projectRoot, policy, batchId);
 }
 
 /** Reset session-scoped deletion protection. The durable journal is kept. */

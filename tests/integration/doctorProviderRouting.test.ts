@@ -8,7 +8,6 @@ const fixture = vi.hoisted(() => ({ root: "", events: [] as string[] }));
 vi.mock("dotenv", () => ({ config: vi.fn() }));
 vi.mock("../../cli/lib/versionCheck.js", () => ({
     getCurrentVersion: () => "test",
-    checkForUpdate: vi.fn(async () => {}),
 }));
 vi.mock("../../cli/lib/session-budget.js", async importOriginal => {
     const actual = await importOriginal<typeof import("../../cli/lib/session-budget.js")>();
@@ -74,7 +73,7 @@ test("doctor reports deterministic checks before trying only the requested repai
         vi.unstubAllGlobals();
         await rm(fixture.root, { recursive: true, force: true });
     }
-}, 10_000);
+});
 
 test.each([false, true])("disallowed project tools stay on static checks (plan=%s)", async plan => {
     fixture.root = await mkdtemp(path.join(tmpdir(), "fixd-untrusted-project-"));
@@ -82,9 +81,7 @@ test.each([false, true])("disallowed project tools stay on static checks (plan=%
     const { runDoctor } = await import("../../cli/doctor.js");
     const { confirm, warn } = await import("../../cli/lib/display.js");
     const { runScanPhase } = await import("../../cli/lib/doctor-phases/scan.js");
-    const { checkForUpdate } = await import("../../cli/lib/versionCheck.js");
     vi.mocked(runScanPhase).mockClear();
-    vi.mocked(checkForUpdate).mockClear();
     vi.mocked(confirm).mockClear();
     vi.mocked(warn).mockClear();
     const fetchMock = vi.fn();
@@ -96,7 +93,6 @@ test.each([false, true])("disallowed project tools stay on static checks (plan=%
         expect(confirm).toHaveBeenCalledTimes(plan ? 0 : 1);
         expect(warn).toHaveBeenCalledWith(expect.stringContaining("package.json is not valid JSON"));
         expect(runScanPhase).not.toHaveBeenCalled();
-        expect(checkForUpdate).not.toHaveBeenCalled();
         expect(fetchMock).not.toHaveBeenCalled();
         expect(await readdir(fixture.root)).toEqual(["package.json"]);
     } finally {

@@ -1,9 +1,12 @@
+import { toolDeadline } from "../../cli/lib/session-budget.js";
 import { execaCommandEnvironment } from "../../cli/lib/execution-policy.js";
+import { redactContext } from "../../cli/lib/context-budget.js";
 // ─── Prisma Checker ──────────────────────────────────────────────────────────
-import type { CheckerPlugin, CheckerResult } from "../../cli/lib/checker-types.js";
+import type { CheckerPlugin, CheckerResult, ParsedError } from "../../cli/lib/checker-types.js";
 import { execa } from "execa";
 import fs from "node:fs";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 const prismaChecker: CheckerPlugin = {
   id: "prisma",
@@ -16,8 +19,8 @@ const prismaChecker: CheckerPlugin = {
 
   async check(projectPath: string): Promise<CheckerResult> {
     const start = Date.now();
-    const errors: any[] = [];
-    const warnings: any[] = [];
+    const errors: ParsedError[] = [];
+    const warnings: ParsedError[] = [];
     let skipped = false;
     let skipReason = "";
     let failedToRun = false;
@@ -27,6 +30,7 @@ const prismaChecker: CheckerPlugin = {
       return {
         checker: "prisma", category: "schema", passed: true,
         errors: [], warnings: [], skipped: true,
+        status: process.env.FIXD_REPLAY_PRISMA_V1 === "1" ? "skipped" : "not-applicable",
         skipReason: "No prisma/schema.prisma found", durationMs: Date.now() - start,
       };
     }
@@ -62,18 +66,22 @@ const prismaChecker: CheckerPlugin = {
 
     // prisma validate
     try {
-      const { stderr, exitCode } = await execa(prismaBin, ["validate"], {
+      const { stdout, stderr, exitCode } = await execa(prismaBin, ["validate"], {
         ...execaCommandEnvironment(),
-        cwd: projectPath, reject: false, timeout: 30_000,
+        cwd: projectPath, reject: false, timeout: toolDeadline(30_000, true),
       });
-      if (exitCode !== 0 && !stderr?.trim()) failedToRun = true;
-      if (exitCode !== 0 && stderr?.trim()) {
-        errors.push({
-          file: "prisma/schema.prisma", severity: "error",
-          code: "PRISMA_VALIDATE_FAILED",
-          message: stderr.slice(0, 200).trim() || "prisma validate failed",
-          raw: stderr,
-        });
+      if (exitCode !== 0) {
+        const output = redactContext(stripVTControlCharacters(`${stderr ?? ""}\n${stdout ?? ""}`));
+        const code = /^Error code: (P\d+)/m.exec(output)?.[1] ?? "PRISMA_VALIDATE_FAILED";
+        const findings = output.matchAll(/^error:[ \t]*([^\r\n]+)(?:\r?\n[ \t]*-->[ \t]*(.+?):(\d+)(?::(\d+))?[ \t]*$)?/gm);
+        for (const [, message, file, line, col] of findings) {
+          errors.push({ file: file ?? "prisma/schema.prisma", line: line ? Number(line) : undefined,
+            col: col ? Number(col) : undefined, severity: "error", code, message: message.trim(), raw: message.trim() });
+        }
+        if (!errors.length) {
+          failedToRun = true;
+          skipReason = output.trim().slice(0, 400) || "Prisma validation did not complete";
+        }
       }
     } catch (err: any) {
       skipped = true;

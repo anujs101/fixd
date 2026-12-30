@@ -1,3 +1,4 @@
+import { toolDeadline } from "../../cli/lib/session-budget.js";
 import { execaCommandEnvironment } from "../../cli/lib/execution-policy.js";
 import { readProjectText } from "../../cli/lib/project-path.js";
 import { declaredDependencies, registryPackageForImport, type PackageManifest } from "../../cli/lib/package-tools.js";
@@ -71,7 +72,7 @@ async function checkTypesPackageExists(packageName: string, typesName: string): 
   try {
     const { stdout, exitCode } = await execa("npm", ["view", typesName, "version", "--json"], {
       ...execaCommandEnvironment(),
-      timeout: 5_000,
+      timeout: toolDeadline(5_000, true),
       reject: false,
     });
     if (exitCode === 0 && stdout) {
@@ -344,7 +345,7 @@ async function runTsc(projectPath: string, solution: boolean) {
     const result = await execa(bin, commandArgs, {
       ...execaCommandEnvironment(),
       cwd: projectPath, reject: false,
-      timeout: Number.parseInt(process.env.FIXD_COMMAND_TIMEOUT ?? "120000", 10),
+      timeout: toolDeadline(Number.parseInt(process.env.FIXD_COMMAND_TIMEOUT ?? "120000", 10), true),
     });
     if (result.code === "ENOENT" || result.exitCode === 127) continue;
     if (bin === "npx" && result.exitCode === 1 && /^npm (?:ERR!|error) canceled\s*$/im.test(result.stderr)) continue;

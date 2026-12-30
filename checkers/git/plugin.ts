@@ -1,3 +1,4 @@
+import { toolDeadline } from "../../cli/lib/session-budget.js";
 import { execaCommandEnvironment } from "../../cli/lib/execution-policy.js";
 // ─── Git Checker ─────────────────────────────────────────────────────────────
 import type { CheckerPlugin, CheckerResult } from "../../cli/lib/checker-types.js";
@@ -31,7 +32,7 @@ const gitChecker: CheckerPlugin = {
       // Check for uncommitted changes
       const { stdout: status } = await execa("git", ["status", "--porcelain"], {
         ...execaCommandEnvironment(),
-        cwd: projectPath, reject: false, timeout: 10_000,
+        cwd: projectPath, reject: false, timeout: toolDeadline(10_000, true),
       });
       if (status.trim()) {
         const changedFiles = status.trim().split("\n").length;
@@ -44,7 +45,7 @@ const gitChecker: CheckerPlugin = {
       // Check for detached HEAD
       const { stdout: branch } = await execa("git", ["branch", "--show-current"], {
         ...execaCommandEnvironment(),
-        cwd: projectPath, reject: false, timeout: 5_000,
+        cwd: projectPath, reject: false, timeout: toolDeadline(5_000, true),
       });
       if (!branch.trim()) {
         warnings.push({

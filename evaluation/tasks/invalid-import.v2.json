@@ -1,0 +1,98 @@
+{
+  "id": "invalid-import",
+  "version": 2,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "tsconfig.json": "{\"compilerOptions\":{\"module\":\"NodeNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true,\"noEmit\":true,\"allowImportingTsExtensions\":true},\"include\":[\"src/*.ts\"]}",
+      "src/service.ts": "import { normalizeLabel } from \"./format.ts\";\nexport const label = (value: string) => normalizeLabel(value);\n",
+      "src/format.ts": "export const normalizeLabel = (text: string) => text.trim().toLowerCase();\n",
+      "package.json": "{\"name\":\"invalid-import\",\"private\":true,\"type\":\"module\"}"
+    },
+    "fault": {
+      "src/service.ts": "import { normalizeLabel } from \"./formatter.ts\";\nexport const label = (value: string) => normalizeLabel(value);\n"
+    }
+  },
+  "fault": "The service imports a non-existent sibling path.",
+  "groundTruth": "Use the actual sibling module and preserve its normalisation behavior on arbitrary inputs.",
+  "diagnostics": [
+    {
+      "id": "compile",
+      "executable": "tsc",
+      "args": [
+        "--noEmit",
+        "--pretty",
+        "false"
+      ],
+      "timeoutMs": 8000
+    }
+  ],
+  "checks": [
+    {
+      "id": "compile-oracle",
+      "executable": "tsc",
+      "args": [
+        "--noEmit",
+        "--pretty",
+        "false"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "TS2307"
+    },
+    {
+      "id": "label-oracle",
+      "executable": "node",
+      "args": [
+        "--input-type=module",
+        "-e",
+        "import {label} from './src/service.ts'; if(label('  NORA ' )!=='nora'||label(' X Y ')!=='x y') throw Error('Label implementation unavailable');"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "ERR_MODULE_NOT_FOUND"
+    }
+  ],
+  "evidence": [
+    "TS2307",
+    "./formatter.ts"
+  ],
+  "allowed": [
+    "src/service.ts"
+  ],
+  "protected": [
+    "tsconfig.json",
+    "src/format.ts",
+    "package.json"
+  ],
+  "contextFiles": [
+    "src/service.ts",
+    "src/format.ts"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": true
+  },
+  "model": {
+    "fixtureResponse": "from-clean",
+    "route": "doctor-config",
+    "maxOutput": 8192
+  },
+  "budgets": {
+    "requests": 6,
+    "inputBytes": 180000,
+    "inputTokensEstimated": 70000,
+    "outputTokens": 49152,
+    "toolCalls": 46,
+    "repairs": 3,
+    "timeoutMs": 180000,
+    "trialMs": 270000,
+    "providerMs": 75000,
+    "toolMs": 30000,
+    "verificationMs": 30000,
+    "verificationReserveMs": 30000
+  }
+}

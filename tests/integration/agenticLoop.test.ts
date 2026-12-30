@@ -3,9 +3,13 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 vi.mock("../../cli/lib/semantic-checks.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../cli/lib/semantic-checks.js")>(),
   runSemanticChecks: async () => [],
+  withDiscoveredChecks: async (_root: string, _approve: unknown, run: () => Promise<unknown>) => run(),
 }));
 
-vi.mock("../../cli/lib/versionCheck.js", () => ({ checkForUpdate: async () => {} }));
+vi.mock("../../cli/lib/llm.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../cli/lib/llm.js")>(),
+  ask: vi.fn(async () => '{"decision":"proceed"}'),
+}));
 vi.mock("../../cli/lib/session-budget.js", async importOriginal => {
   const actual = await importOriginal<typeof import("../../cli/lib/session-budget.js")>();
   return { ...actual, withSessionBudget: (run: () => Promise<unknown>) => actual.withSessionBudget(run) };

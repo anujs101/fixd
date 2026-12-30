@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { projectFile } from "./project-path.js";
 
-type FileImage = { data: string; mode: number } | null;
+export type FileImage = { data: string; mode: number } | null;
 interface Entry { path: string; before: FileImage; after: FileImage }
 export interface FileJournal {
     version: 1;
@@ -14,13 +14,13 @@ export interface FileJournal {
 
 const JOURNAL = ".fixd/file-journal.json";
 const LOCK = ".fixd/file-journal.lock";
-const LIMIT = 8 * 1024 * 1024;
+export const FILE_IMAGE_LIMIT = 8 * 1024 * 1024;
 
 function isMissing(error: unknown): boolean {
     return (error as NodeJS.ErrnoException).code === "ENOENT";
 }
 
-export async function replaceFile(absolute: string, data: string | Buffer, mode: number): Promise<void> {
+export async function replaceFile(absolute: string, data: string | Buffer, mode: number, beforeRename?: () => Promise<void>): Promise<void> {
     const temp = `${absolute}.fixd-${randomUUID()}.tmp`;
     const handle = await fs.open(temp, "wx", mode);
     try {
@@ -28,6 +28,7 @@ export async function replaceFile(absolute: string, data: string | Buffer, mode:
         await handle.chmod(mode);
         await handle.sync();
         await handle.close();
+        await beforeRename?.();
         await fs.rename(temp, absolute);
     } finally {
         await handle.close().catch(() => {});
@@ -39,9 +40,9 @@ export async function image(root: string, file: string): Promise<FileImage> {
     const absolute = projectFile(root, file);
     try {
         const stat = await fs.lstat(absolute);
-        if (!stat.isFile() || stat.size > LIMIT) throw new Error(`Cannot journal ${file}: unsupported file or size`);
+        if (!stat.isFile() || stat.size > FILE_IMAGE_LIMIT) throw new Error(`Cannot journal ${file}: unsupported file or size`);
         const content = await fs.readFile(absolute);
-        if (content.length > LIMIT) throw new Error(`Cannot journal ${file}: size limit exceeded`);
+        if (content.length > FILE_IMAGE_LIMIT) throw new Error(`Cannot journal ${file}: size limit exceeded`);
         return { data: content.toString("base64"), mode: stat.mode & 0o777 };
     } catch (error) {
         if (isMissing(error)) return null;
@@ -79,6 +80,16 @@ export async function loadJournal(root: string): Promise<FileJournal | null> {
     }
 }
 
+/** Only bounded structural metadata may leave an interrupted trial's workspace. */
+export async function journalEvidence(root: string) {
+    try {
+        const journal = await loadJournal(root);
+        if (!journal) return null;
+        return { status: journal.status, entries: journal.entries.length,
+            transaction: /^[0-9a-f-]{36}$/.test(journal.id) ? journal.id : null };
+    } catch { return { status: "unavailable" }; }
+}
+
 export async function saveJournal(root: string, journal: FileJournal): Promise<void> {
     const content = JSON.stringify(journal);
     if (Buffer.byteLength(content) > 32 * 1024 * 1024) throw new Error("File journal exceeds size limit");
@@ -100,39 +111,41 @@ export async function withJournalLock<T>(root: string, operation: () => Promise<
     }
 }
 
-export async function beginJournal(root: string, files: string[]): Promise<FileJournal> {
+export async function beginJournal(root: string, files: ReadonlyMap<string, FileImage>): Promise<FileJournal> {
     const previous = await loadJournal(root);
     if (previous?.status === "applying" || previous?.status === "restoring") {
         throw new Error("An incomplete file transaction requires manual inspection");
     }
     const entries: Entry[] = [];
-    for (const file of new Set(files)) {
-        const before = await image(root, file);
-        entries.push({ path: file, before, after: before });
-    }
+    for (const [file, before] of files) entries.push({ path: file, before, after: before });
     const journal: FileJournal = { version: 1, id: randomUUID(), status: "applying", entries };
     await saveJournal(root, journal);
     return journal;
 }
 
-export async function restoreJournal(root: string, journal: FileJournal): Promise<void> {
+export async function restoreJournal(root: string, journal: FileJournal, pending?: string[]): Promise<void> {
+    const entries: Entry[] = [];
     for (const entry of journal.entries) {
-        if (!matches(await image(root, entry.path), entry.after)) {
+        if (pending && matches(entry.before, entry.after)) continue;
+        const current = await image(root, entry.path);
+        if (pending?.includes(entry.path) && matches(current, entry.before)) continue;
+        if (!matches(current, entry.after))
             throw new Error(`Restore refused because ${entry.path} changed since the patch`);
-        }
+        if (!matches(entry.before, entry.after)) entries.push(entry);
     }
     journal.status = "restoring";
     await saveJournal(root, journal);
-    for (const entry of journal.entries) {
-        if (matches(entry.before, entry.after)) continue;
-        if (!matches(await image(root, entry.path), entry.after)) {
+    for (const entry of entries) {
+        if (!matches(await image(root, entry.path), entry.after))
             throw new Error(`Restore interrupted because ${entry.path} changed`);
-        }
         const absolute = projectFile(root, entry.path);
         if (entry.before === null) await fs.unlink(absolute);
         else {
             await fs.mkdir(path.dirname(absolute), { recursive: true });
-            await replaceFile(projectFile(root, entry.path), Buffer.from(entry.before.data, "base64"), entry.before.mode);
+            await replaceFile(projectFile(root, entry.path), Buffer.from(entry.before.data, "base64"), entry.before.mode, async () => {
+                if (!matches(await image(root, entry.path), entry.after))
+                    throw new Error(`Restore interrupted because ${entry.path} changed`);
+            });
         }
     }
     journal.status = "rolled-back";

@@ -7,6 +7,12 @@
 
 import type { Endpoint } from "../endpoints.js";
 
+/**
+ * If a reused connection drops mid-reply, Bun sends the request again by itself and joins both
+ * replies together. A new connection for each request avoids that. Node ignores this option.
+ */
+export const REUSE_CONNECTIONS = false;
+
 export type ChatPayload = {
   model: string;
   messages: { role: string; content: string }[];
@@ -38,7 +44,10 @@ export async function openaiFetch(
     method: "POST",
     signal: payload.signal,
     redirect: payload.redirect,
+    keepalive: REUSE_CONNECTIONS,
     headers,
-    body: JSON.stringify({ ...payload, signal: undefined, redirect: undefined }),
+    body: JSON.stringify({ ...payload, signal: undefined, redirect: undefined,
+      // Without this, a streamed reply reports no token usage.
+      ...(payload.stream && { stream_options: { include_usage: true } }) }),
   });
 }

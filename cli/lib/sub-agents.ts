@@ -157,7 +157,8 @@ RULES:
 - No filler text before or after the blocks
 - No "I recommend", "Let me", "Okay", "First" or any conversational openers
 - For package.json fixes show JSON diff only, no install commands
-- Only mention issues that appear in the DETECTED ISSUES list provided
+- Report issues supported by the supplied diagnostics
+- For an unresolved import, check the importer, exported names, module settings, and runtime error before suggesting a path or extension
 - Max 1 sentence per PROBLEM and FIX field
 - Include file:line_number when referencing code locations
 - If no issues: respond with exactly "NO ISSUES FOUND"`;
@@ -165,7 +166,8 @@ RULES:
 export async function diagnoseWithAgent(
     scanContext: string,
     issueList: string,
-    exploreContext: ExploreResult   // required — enforce sub-agent isolation
+    exploreContext: ExploreResult,
+    diagnosticEvidence = "",
 ): Promise<string> {
     const parts: string[] = [
         // Upgrade 4: exploration context always opened first
@@ -187,6 +189,7 @@ export async function diagnoseWithAgent(
         "",
         `DETECTED ISSUES:`,
         issueList,
+        diagnosticEvidence,
     ];
 
     const prompt = parts.join("\n");

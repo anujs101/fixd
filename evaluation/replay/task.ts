@@ -1,7 +1,9 @@
 import path from "node:path";
+import type { RequirementCheck } from "../../cli/lib/semantic-checks.js";
 
 export type Command = { id: string; executable: string; args: string[]; timeoutMs: number };
-export type Check = Command & { purpose: "repair" | "invariant"; broken: "pass" | "fail"; failure?: string; success?: string };
+export type Check = Command & { purpose: "repair" | "invariant"; applicability?: "applicable" | "not-applicable";
+    requirement?: "required" | "optional"; broken: "pass" | "fail"; failure?: string; success?: string };
 type Files = Record<string, string>;
 type Source =
     | { kind: "inline"; clean: Files; fault: Files }
@@ -12,10 +14,23 @@ type Source =
 export type Task = {
     id: string; version: number; source: Source; fault: string; groundTruth: string;
     diagnostics: Command[]; checks: Check[]; evidence: string[];
-    allowed: string[]; protected: string[];
-    execution: { approve: boolean; commands: "deny"; live: boolean };
+    allowed: string[]; protected: string[]; contextFiles?: string[];
+    /** A stated request replaces the automatic repair loop. Only `request` is sent before Fixd asks something. */
+    interaction?: {
+        request: string;
+        /** The rule left out of the request. `topic` is a pattern that recognizes a question about it. */
+        missing?: { rule: string; topic: string };
+        /** Exact commands the model may run after approval. Anything else is refused and counted. */
+        commands: string[][];
+        /** Runtimes a model-written requirement check may use. */
+        checkRuntimes: string[];
+        /** Answers for offline runs. Never used with a live route. */
+        scripted?: { question: string; options: string[]; check: RequirementCheck };
+    };
+    execution: { approve: boolean; commands: "deny" | "listed"; live: boolean };
     model: { fixtureResponse: string; route: "doctor-config"; maxOutput: number };
-    budgets: { requests: number; inputBytes: number; outputTokens: number; toolCalls: number; repairs: number; timeoutMs: number };
+    budgets: { requests: number; inputBytes: number; outputTokens: number; toolCalls: number; repairs: number; timeoutMs: number; providerMs?: number; inputTokensEstimated?: number;
+        toolMs?: number; trialMs?: number; verificationMs?: number; verificationReserveMs?: number };
 };
 
 const id = /^[a-z][a-z0-9-]{0,39}$/;
@@ -95,42 +110,90 @@ function source(value: unknown): Source {
     };
 }
 
+function interaction(value: unknown): NonNullable<Task["interaction"]> {
+    const raw = record(value, "interaction");
+    const line = (item: unknown, label: string, limit: number) => text(item, label, limit, /^[^\x00-\x1f\x7f]+$/);
+    const request = text(raw.request, "user request", 2048);
+    let missing: NonNullable<Task["interaction"]>["missing"];
+    if (raw.missing !== undefined) {
+        const spec = record(raw.missing, "missing rule");
+        missing = { rule: line(spec.rule, "missing rule", 512), topic: line(spec.topic, "question topic", 400) };
+        new RegExp(missing.topic, "i");
+        if (request.includes(missing.rule)) throw new Error("The request already states the missing rule");
+    }
+    let scripted: NonNullable<Task["interaction"]>["scripted"];
+    if (raw.scripted !== undefined) {
+        const spec = record(raw.scripted, "scripted answers");
+        const check = record(spec.check, "scripted check");
+        scripted = { question: line(spec.question, "scripted question", 500),
+            options: list(spec.options, "scripted options", 4, item => line(item, "scripted option", 300)),
+            check: { executable: text(check.executable, "check executable", 80, executable),
+                args: list(check.args, "check arguments", 24, item => text(item, "check argument", 2000)),
+                failure: line(check.failure, "check failure", 200) } };
+    }
+    return { request, ...(missing && { missing }), ...(scripted && { scripted }),
+        commands: list(raw.commands, "listed commands", 8, item => {
+            const argv = list(item, "listed command", 24, arg => line(arg, "argument", 512));
+            if (!argv.length) throw new Error("Invalid listed command");
+            return argv;
+        }),
+        checkRuntimes: list(raw.checkRuntimes, "check runtimes", 4, item => text(item, "check runtime", 80, executable)) };
+}
+
 export function decodeTask(value: unknown): Task {
     const raw = record(value, "task");
     const execution = record(raw.execution, "execution policy");
     const model = record(raw.model, "model policy");
     const budgets = record(raw.budgets, "budgets");
-    if (typeof execution.approve !== "boolean" || typeof execution.live !== "boolean" || execution.commands !== "deny" ||
-        model.route !== "doctor-config") throw new Error("Invalid execution or model policy");
+    if (typeof execution.approve !== "boolean" || typeof execution.live !== "boolean" ||
+        execution.commands !== (raw.interaction === undefined ? "deny" : "listed") || model.route !== "doctor-config") throw new Error("Invalid execution or model policy");
+    const version = integer(raw.version, "task version", 1, 1000);
     const diagnostics = list(raw.diagnostics, "diagnostic commands", 8, command);
     const checks = list(raw.checks, "independent checks", 12, value => {
         const spec = record(value, "independent check");
         if ((spec.purpose !== "repair" && spec.purpose !== "invariant") || (spec.broken !== "pass" && spec.broken !== "fail"))
             throw new Error("Invalid check expectations");
         if (spec.purpose === "invariant" && spec.broken !== "pass") throw new Error("An invariant must pass on the faulty baseline");
+        if ((spec.applicability !== undefined && !["applicable", "not-applicable"].includes(String(spec.applicability))) ||
+            (spec.requirement !== undefined && !["required", "optional"].includes(String(spec.requirement))) ||
+            (version === 1 && (spec.applicability !== undefined || spec.requirement !== undefined)))
+            throw new Error("Invalid check applicability or requirement for task version");
         return { ...command(spec), purpose: spec.purpose, broken: spec.broken,
+            ...(spec.applicability === undefined ? {} : { applicability: spec.applicability as Check["applicability"] }),
+            ...(spec.requirement === undefined ? {} : { requirement: spec.requirement as Check["requirement"] }),
             ...(spec.success === undefined ? {} : { success: text(spec.success, "success marker", 240) }),
             ...(spec.failure === undefined ? {} : { failure: text(spec.failure, "failure marker", 240) }) } satisfies Check;
     });
     const allowed = list(raw.allowed, "allowed files", 24, file);
+    const contextFiles = raw.contextFiles === undefined ? undefined : list(raw.contextFiles, "context files", 8, file);
+    if (contextFiles && new Set(contextFiles).size !== contextFiles.length) throw new Error("Duplicate context files");
     const protectedFiles = list(raw.protected, "protected files", 32, file);
     const evidence = list(raw.evidence, "evidence markers", 12, value => text(value, "evidence marker", 240));
     if (!diagnostics.length || new Set(diagnostics.map(check => check.id)).size !== diagnostics.length ||
         new Set(checks.map(check => check.id)).size !== checks.length ||
-        !checks.some(check => check.purpose === "repair" && check.broken === "fail" && check.failure) ||
+        !checks.some(check => check.purpose === "repair" && check.broken === "fail" && check.failure &&
+            check.requirement !== "optional" && check.applicability !== "not-applicable") ||
         checks.some(check => check.broken === "fail" && !check.failure) ||
         !evidence.length || !allowed.length || allowed.some(file => protectedFiles.includes(file) || file === ".fixd-checks.json"))
         throw new Error("Incomplete or overlapping evaluation criteria");
+    const timeoutMs = integer(budgets.timeoutMs, "trial timeout", 1000, 900_000);
+    const timing = Object.fromEntries((["providerMs", "toolMs", "trialMs", "verificationMs", "verificationReserveMs"] as const)
+        .filter(key => budgets[key] !== undefined)
+        .map(key => [key, integer(budgets[key], key, 1, key === "trialMs" ? 1_200_000 : key === "verificationMs" ? 180_000 : timeoutMs - 1)]));
     return {
-        id: text(raw.id, "task ID", 40, id), version: integer(raw.version, "task version", 1, 1000),
+        id: text(raw.id, "task ID", 40, id), version,
         source: source(raw.source), fault: text(raw.fault, "fault description", 1000),
         groundTruth: text(raw.groundTruth, "hidden ground truth", 3000), diagnostics, checks, evidence, allowed, protected: protectedFiles,
-        execution: { approve: execution.approve, commands: execution.commands, live: execution.live },
+        ...(contextFiles === undefined ? {} : { contextFiles }),
+        ...(raw.interaction === undefined ? {} : { interaction: interaction(raw.interaction) }),
+        execution: { approve: execution.approve, commands: execution.commands as Task["execution"]["commands"], live: execution.live },
         model: { route: model.route, fixtureResponse: text(model.fixtureResponse, "mock response", 64_000),
             maxOutput: integer(model.maxOutput, "per-request output tokens", 16, 8192) },
         budgets: { requests: integer(budgets.requests, "requests", 1, 20), inputBytes: integer(budgets.inputBytes, "input bytes", 1024, 512_000),
-            outputTokens: integer(budgets.outputTokens, "output tokens", 16, 65_536),
-            toolCalls: integer(budgets.toolCalls, "tool calls", 1, 50), repairs: integer(budgets.repairs, "repair attempts", 1, 8),
-            timeoutMs: integer(budgets.timeoutMs, "trial timeout", 1000, 180_000) },
+            outputTokens: integer(budgets.outputTokens, "output tokens", 16, 131_072),
+            toolCalls: integer(budgets.toolCalls, "tool calls", 1, 120), repairs: integer(budgets.repairs, "repair attempts", 1, 8),
+            timeoutMs, ...timing,
+            ...(budgets.inputTokensEstimated === undefined ? {} : { inputTokensEstimated:
+                integer(budgets.inputTokensEstimated, "estimated input tokens", 1, 512_000) }) },
     };
 }

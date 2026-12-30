@@ -1,6 +1,6 @@
 # fixd Test Suite Report
 
-Generated on 2026-05-23 from real local runs in `/Users/anujs101/Developer/fixd`. Updated after a strictness audit to remove shallow integration assertions and replace them with behavioral checks.
+Historical snapshot from 2026-05-23. Run `npm test` for current results. Generated from real local runs. Updated after a strictness audit to remove shallow integration assertions and replace them with behavioral checks.
 
 ## Section 1: Summary Table
 

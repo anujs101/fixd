@@ -2,7 +2,18 @@
 // Normalizes Anthropic's /v1/messages API to OpenAI-compatible response format.
 
 import type { Endpoint } from "../endpoints.js";
-import type { ChatPayload } from "./openai.js";
+import { REUSE_CONNECTIONS, type ChatPayload } from "./openai.js";
+import { isWholeReply, normalizeStream } from "./stream.js";
+
+/** A reply cut off by either limit is "length", as in the OpenAI format. */
+function toFinishReason(reason: string | null | undefined): string | undefined {
+  return reason === "max_tokens" || reason === "model_context_window_exceeded" ? "length" : reason ?? undefined;
+}
+
+function toUsage(usage: any) {
+  return usage && { prompt_tokens: usage.input_tokens, completion_tokens: usage.output_tokens,
+    ...(usage.cache_read_input_tokens !== undefined && { prompt_tokens_details: { cached_tokens: usage.cache_read_input_tokens } }) };
+}
 
 function toAnthropicMessages(messages: ChatPayload["messages"]) {
   // Anthropic requires messages to alternate user/assistant, no system in array
@@ -41,21 +52,24 @@ export async function anthropicFetch(
     method: "POST",
     signal: payload.signal,
     redirect: payload.redirect,
+    keepalive: REUSE_CONNECTIONS,
     headers,
     body: JSON.stringify(body),
   });
 
   if (!res.ok) return res;
 
-  if (!payload.stream) {
+  if (!payload.stream || isWholeReply(res)) {
     // Normalize non-streaming response to OpenAI shape
     const data = await res.json() as Record<string, unknown>;
-    const content = (data as any)?.content?.[0]?.text;
+    // Thinking blocks can come before the text.
+    const blocks = (data as any)?.content;
+    const content = Array.isArray(blocks) ? blocks.map((block: any) => block?.text ?? "").join("") : undefined;
     const normalized = {
-      usage: { prompt_tokens: (data as any).usage?.input_tokens, completion_tokens: (data as any).usage?.output_tokens, prompt_tokens_details: { cached_tokens: (data as any).usage?.cache_read_input_tokens } },
+      usage: toUsage((data as any).usage),
       choices: [{
         message: { role: "assistant", content },
-        finish_reason: (data as any)?.stop_reason ?? "stop",
+        finish_reason: toFinishReason((data as any)?.stop_reason) ?? "stop",
       }],
     };
     return new Response(JSON.stringify(normalized), {
@@ -64,43 +78,13 @@ export async function anthropicFetch(
     });
   }
 
-  // For streaming, transform Anthropic SSE to OpenAI SSE format
-  // Anthropic sends: data: {"type": "content_block_delta", "delta": {"text": "..."}}
-  // OpenAI expects:  data: {"choices":[{"delta":{"content":"..."}}]}
-  const reader = res.body?.getReader();
-  if (!reader) throw new Error("No response body for streaming request");
-
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
-    async start(controller) {
-      const decoder = new TextDecoder();
-      let buffer = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) {
-          controller.enqueue(encoder.encode("data: [DONE]\n"));
-          controller.close();
-          return;
-        }
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          try {
-            const event = JSON.parse(line.slice(6));
-            if (event.type === "content_block_delta" && event.delta?.text) {
-              const oai = { choices: [{ delta: { content: event.delta.text } }] };
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify(oai)}\n`));
-            }
-          } catch { /* skip malformed */ }
-        }
-      }
-    },
-  });
-
-  return new Response(stream, {
-    status: res.status,
-    headers: { "content-type": "text/event-stream" },
+  return normalizeStream(res, event => {
+    switch (event.type) {
+      case "message_start": return { model: event.message?.model, usage: toUsage(event.message?.usage) };
+      case "content_block_delta": return { text: event.delta?.type === "text_delta" ? event.delta.text : undefined };
+      case "message_delta": return { finish: toFinishReason(event.delta?.stop_reason), usage: toUsage(event.usage) };
+      case "error": return { error: event.error ?? {} };
+      default: return {};
+    }
   });
 }

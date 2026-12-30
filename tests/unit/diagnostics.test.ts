@@ -52,6 +52,17 @@ describe("diagnostics engine", () => {
     expect(state.calls).toEqual([]);
   });
 
+  test("Python manifests select only the linters they configure", async () => {
+    writeFileSync(join(tmpDir, "pyproject.toml"), "[project]\nname = 'fixture'\n");
+    writeFileSync(join(tmpDir, "tox.ini"), "[testenv]\ncommands = python -m unittest\n");
+    expect(await runDiagnostics(tmpDir)).toMatchObject([{ status: "not-applicable" }]);
+    expect(state.calls).toEqual([]);
+
+    writeFileSync(join(tmpDir, "mypy.ini"), "[mypy]\n");
+    writeFileSync(join(tmpDir, "tox.ini"), "[flake8]\nmax-line-length = 100\n");
+    expect(await runDiagnostics(tmpDir)).toMatchObject([{ stack: "Python (mypy)" }, { stack: "Python (flake8)" }]);
+  });
+
   test(".eslintrc.json includes ESLint checker", async () => {
     writeFileSync(join(tmpDir, ".eslintrc.json"), "{}", "utf-8");
     setCommand(eslint, "[]");
@@ -116,9 +127,19 @@ describe("diagnostics engine", () => {
     writeFileSync(join(tmpDir, ".eslintrc.json"), "{}");
     const fallback = `npx --no eslint ${eslintArgs}`;
     setCommand(eslint, "", "command not found", 127);
+    setCommand(`eslint ${eslintArgs}`, "", "command not found", 127);
     setCommand(fallback, "[]");
     expect(await runDiagnostics(tmpDir)).toMatchObject([{ passed: true, status: "passed" }]);
-    expect(state.calls).toEqual([eslint, fallback]);
+    expect(state.calls).toEqual([eslint, `eslint ${eslintArgs}`, fallback]);
+  });
+
+  test("discovers CommonJS flat config and uses an ESLint already on PATH", async () => {
+    writeFileSync(join(tmpDir, "eslint.config.cjs"), "module.exports = [];", "utf-8");
+    const installed = `eslint ${eslintArgs}`;
+    setCommand(eslint, "", "command not found", 127);
+    setCommand(installed, "[]");
+    expect(await runDiagnostics(tmpDir)).toMatchObject([{ passed: true, status: "passed" }]);
+    expect(state.calls).toEqual([eslint, installed]);
   });
 
   test("keeps ESLint execution failures distinct from lint findings", async () => {

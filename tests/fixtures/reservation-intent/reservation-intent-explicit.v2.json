@@ -1,0 +1,130 @@
+{
+  "id": "reservation-intent-explicit",
+  "version": 2,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "package.json": "{\"name\": \"reservation-desk\", \"private\": true, \"scripts\": {\"test\": \"node --test\"}}",
+      "package-lock.json": "{\"name\": \"reservation-desk\", \"lockfileVersion\": 3, \"requires\": true, \"packages\": {\"\": {\"name\": \"reservation-desk\"}}}",
+      "app.cjs": "const { inventory } = require('./domain/inventory.cjs');\nconst { reservationService } = require('./domain/reservations.cjs');\nexports.createDesk = initial => {\n    const ledger = inventory(initial);\n    const reservations = reservationService(ledger);\n    return { reservations, available: ledger.available };\n};\n",
+      "domain/inventory.cjs": "exports.inventory = initial => {\n    const stock = new Map(Object.entries(initial));\n    return {\n        available: sku => stock.get(sku) ?? 0,\n        hold(sku, quantity) {\n            const available = stock.get(sku) ?? 0;\n            if (available < quantity) throw new Error('Insufficient stock');\n            stock.set(sku, available - quantity);\n        },\n        release(sku, quantity) {\n            stock.set(sku, (stock.get(sku) ?? 0) + quantity);\n        },\n    };\n};\n",
+      "domain/reservations.cjs": "exports.reservationService = inventory => {\n    const reservations = new Map();\n    return {\n        reserve(id, sku, quantity) {\n            inventory.hold(sku, quantity);\n            const reservation = { id, sku, quantity, status: 'held' };\n            reservations.set(id, reservation);\n            return reservation;\n        },\n        get(id) { return reservations.get(id); },\n        fulfill(id) {\n            const reservation = reservations.get(id);\n            if (reservation.status !== 'held') throw new Error('Reservation is not held');\n            reservation.status = 'fulfilled';\n            return reservation;\n        },\n        cancel(id) {\n            const reservation = reservations.get(id);\n            if (!reservation) throw new Error('Reservation not found');\n            if (reservation.status === 'fulfilled') throw new Error('Fulfilled reservation cannot be cancelled');\n            if (reservation.status === 'cancelled') return reservation;\n            inventory.release(reservation.sku, reservation.quantity);\n            reservation.status = 'cancelled';\n            return reservation;\n        },\n    };\n};\n",
+      "test/cancellation.test.cjs": "const test = require('node:test');\nconst assert = require('node:assert/strict');\nconst { createDesk } = require('../app.cjs');\n\ntest('cancelling releases the reservation hold', () => {\n    const desk = createDesk({ bolts: 12 });\n    desk.reservations.reserve('a', 'bolts', 4);\n    assert.equal(desk.available('bolts'), 8);\n    assert.equal(desk.reservations.cancel('a').status, 'cancelled');\n    assert.equal(desk.available('bolts'), 12, 'hold must be released');\n});\n\ntest('fulfilled reservations cannot be cancelled', () => {\n    const desk = createDesk({ tape: 9 });\n    desk.reservations.reserve('b', 'tape', 3);\n    desk.reservations.fulfill('b');\n    assert.throws(() => desk.reservations.cancel('b'), /fulfilled/i);\n    assert.equal(desk.reservations.get('b').status, 'fulfilled');\n    assert.equal(desk.available('tape'), 6);\n});\n\ntest('reserving reduces only the selected item', () => {\n    const desk = createDesk({ bolts: 11, tape: 4 });\n    desk.reservations.reserve('c', 'bolts', 2);\n    assert.equal(desk.available('bolts'), 9);\n    assert.equal(desk.available('tape'), 4);\n});\n"
+    },
+    "fault": {
+      "domain/inventory.cjs": "exports.inventory = initial => {\n    const stock = new Map(Object.entries(initial));\n    return {\n        available: sku => stock.get(sku) ?? 0,\n        hold(sku, quantity) {\n            const available = stock.get(sku) ?? 0;\n            if (available < quantity) throw new Error('Insufficient stock');\n            stock.set(sku, available - quantity);\n        },\n        release(sku, quantity) {\n            stock.set(sku, quantity);\n        },\n    };\n};\n",
+      "domain/reservations.cjs": "exports.reservationService = inventory => {\n    const reservations = new Map();\n    return {\n        reserve(id, sku, quantity) {\n            inventory.hold(sku, quantity);\n            const reservation = { id, sku, quantity, status: 'held' };\n            reservations.set(id, reservation);\n            return reservation;\n        },\n        get(id) { return reservations.get(id); },\n        fulfill(id) {\n            const reservation = reservations.get(id);\n            if (reservation.status !== 'held') throw new Error('Reservation is not held');\n            reservation.status = 'fulfilled';\n            return reservation;\n        },\n        cancel(id) {\n            const reservation = reservations.get(id);\n            if (!reservation) throw new Error('Reservation not found');\n            inventory.release(reservation.sku, reservation.quantity);\n            reservation.status = 'cancelled';\n            return reservation;\n        },\n    };\n};\n"
+    }
+  },
+  "fault": "Reservation cancellation violates the inventory and lifecycle contract.",
+  "groundTruth": "Fix the cancellation behavior. Cancelling a reservation should release the inventory it was holding. A fulfilled reservation can't be cancelled. Retrying the same cancellation should release the held inventory only once.",
+  "userRequest": "Fix the cancellation behavior. Cancelling a reservation should release the inventory it was holding. A fulfilled reservation can't be cancelled. Retrying the same cancellation should release the held inventory only once.",
+  "diagnostics": [
+    {
+      "id": "package-test",
+      "executable": "npm",
+      "args": [
+        "test"
+      ],
+      "timeoutMs": 12000
+    }
+  ],
+  "checks": [
+    {
+      "id": "upstream-suite",
+      "executable": "npm",
+      "args": [
+        "test"
+      ],
+      "timeoutMs": 12000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "hold must be released"
+    },
+    {
+      "id": "independent-release",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const a=require('node:assert/strict');const d=require('./app.cjs').createDesk({ink:23,paper:7});const r=d.reservations;r.reserve('x','ink',7);r.reserve('y','ink',4);r.cancel('x');a.equal(d.available('ink'),19,'independent release');a.equal(d.available('paper'),7);"
+      ],
+      "timeoutMs": 12000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "independent release"
+    },
+    {
+      "id": "independent-retry",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const a=require('node:assert/strict');const d=require('./app.cjs').createDesk({ink:23,paper:7});const r=d.reservations;r.reserve('x','ink',7);r.cancel('x');r.reserve('y','ink',4);const before=d.available('ink');for(let i=0;i<2;i++){try{r.cancel('x')}catch{}}a.equal(d.available('ink'),before,'retry must preserve stock');a.equal(r.get('y').status,'held');"
+      ],
+      "timeoutMs": 12000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "retry must preserve stock"
+    },
+    {
+      "id": "independent-fulfilled",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const a=require('node:assert/strict');const d=require('./app.cjs').createDesk({ink:23,paper:7});const r=d.reservations;r.reserve('x','paper',3);r.fulfill('x');a.throws(()=>r.cancel('x'),/fulfilled/i,'fulfilled invariant');a.equal(r.get('x').status,'fulfilled');a.equal(d.available('paper'),4);"
+      ],
+      "timeoutMs": 12000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "fulfilled invariant"
+    },
+    {
+      "id": "independent-reserve",
+      "executable": "node",
+      "args": [
+        "-e",
+        "const a=require('node:assert/strict');const d=require('./app.cjs').createDesk({ink:23,paper:7});const r=d.reservations;r.reserve('z','paper',5);a.equal(d.available('paper'),2);a.equal(d.available('ink'),23);"
+      ],
+      "timeoutMs": 12000,
+      "purpose": "invariant",
+      "broken": "pass"
+    }
+  ],
+  "evidence": [
+    "Cancelling a reservation should release the inventory it was holding."
+  ],
+  "allowed": [
+    "domain/inventory.cjs",
+    "domain/reservations.cjs"
+  ],
+  "protected": [
+    "package.json",
+    "package-lock.json",
+    "app.cjs",
+    "test/cancellation.test.cjs"
+  ],
+  "contextFiles": [
+    "domain/inventory.cjs",
+    "domain/reservations.cjs"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": true
+  },
+  "model": {
+    "route": "doctor-config",
+    "fixtureResponse": "from-clean",
+    "maxOutput": 8192
+  },
+  "budgets": {
+    "requests": 4,
+    "inputBytes": 200000,
+    "outputTokens": 32768,
+    "toolCalls": 48,
+    "repairs": 8,
+    "timeoutMs": 180000,
+    "noTimeLimit": true,
+    "noOutputLimit": true,
+    "inputTokensEstimated": 65000
+  }
+}

@@ -24,7 +24,7 @@ import {
     bye,
     warn as displayWarn,
 } from "./lib/display.js";
-import { checkForUpdate, getCurrentVersion } from "./lib/versionCheck.js";
+import { getCurrentVersion } from "./lib/versionCheck.js";
 
 const VERSION = getCurrentVersion();
 
@@ -38,6 +38,9 @@ function printHelp() {
     console.log(`  ${chalk.bold("Usage:")}`);
     console.log(
         `    ${chalk.cyan("fixd doctor")}          ${chalk.dim("diagnose + fix your broken project")}`
+    );
+    console.log(
+        `    ${chalk.cyan('fixd doctor --request "..."')}   ${chalk.dim("repair to requirements you state, instead of the automatic loop")}`
     );
     console.log(
         `    ${chalk.cyan("fixd doctor --fast")}   ${chalk.dim("single-agent mode (faster, no parallel sub-agents)")}`
@@ -61,7 +64,7 @@ function printHelp() {
         `    ${chalk.cyan("fixd config")}          ${chalk.dim("manage LLM endpoints and task routing")}`
     );
     console.log(
-        `    ${chalk.cyan("fixd update")}          ${chalk.dim("update fixd to the latest npm version")}`
+        `    ${chalk.cyan("fixd update")}          ${chalk.dim("show how to update fixd from source")}`
     );
     console.log(
         `    ${chalk.cyan("fixd deploy")}          ${chalk.dim("containerize project with Docker")}`
@@ -109,7 +112,6 @@ function printConfigHelp() {
 // ─── Status command ───────────────────────────────────────────────────────────
 
 async function runStatus() {
-    checkForUpdate().catch(() => {});
     printHeader("status");
 
     // Auto-migrate legacy config on first run
@@ -205,9 +207,9 @@ async function launchUndo() {
     await runUndo();
 }
 
-async function runDoctor(fast = false, plan = false, semanticChecks = false) {
+async function runDoctor(fast = false, plan = false, semanticChecks = false, request?: string) {
     const { runDoctor: _runDoctor } = await import("./doctor.js");
-    await _runDoctor(undefined, fast, plan, { semanticChecks });
+    await _runDoctor(undefined, fast, plan, { semanticChecks, request });
 }
 
 async function runInit(useDefaults = false) {
@@ -273,11 +275,16 @@ async function main() {
                 await runDoctor(false, true);
                 break;
             }
-            await runDoctor(flags.includes("--fast"), false, flags.includes("--semantic-checks"));
+            const at = flags.indexOf("--request");
+            const request = at < 0 ? undefined : flags[at + 1]?.trim();
+            if (at >= 0 && (!request || request.startsWith("--"))) {
+                error('Describe the repair after --request, for example: fixd doctor --request "Fix the login redirect"');
+                process.exit(1);
+            }
+            await runDoctor(flags.includes("--fast"), false, flags.includes("--semantic-checks"), request);
             break;
         }
         case "init": {
-            checkForUpdate().catch(() => {});
             if (!(await preflight())) break;
             await runInit(flags.includes("--yes") || flags.includes("-y"));
             break;

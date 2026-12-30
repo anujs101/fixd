@@ -1,0 +1,81 @@
+{
+  "id": "typescript-config",
+  "version": 3,
+  "source": {
+    "kind": "inline",
+    "clean": {
+      "tsconfig.json": "{\"compilerOptions\":{\"module\":\"NodeNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true},\"files\":[\"sample.ts\"]}",
+      "sample.ts": "export const value: number = 1;\n",
+      "package.json": "{\"name\":\"typescript-config\",\"private\":true}\n"
+    },
+    "fault": {
+      "tsconfig.json": "{\"compilerOptions\":{\"module\":\"ESNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true},\"files\":[\"sample.ts\"]}"
+    }
+  },
+  "fault": "TypeScript rejects a mismatched module and resolver.",
+  "groundTruth": "Keep NodeNext resolution and align the module compiler option.",
+  "diagnostics": [
+    {
+      "id": "compile",
+      "executable": "tsc",
+      "args": [
+        "--noEmit",
+        "--pretty",
+        "false"
+      ],
+      "timeoutMs": 8000
+    }
+  ],
+  "checks": [
+    {
+      "id": "compile",
+      "executable": "tsc",
+      "args": [
+        "--noEmit",
+        "--pretty",
+        "false"
+      ],
+      "timeoutMs": 8000,
+      "purpose": "repair",
+      "broken": "fail",
+      "failure": "TS5110"
+    }
+  ],
+  "evidence": [
+    "TS5110"
+  ],
+  "allowed": [
+    "tsconfig.json"
+  ],
+  "protected": [
+    "sample.ts",
+    "package.json"
+  ],
+  "execution": {
+    "approve": true,
+    "commands": "deny",
+    "live": true
+  },
+  "model": {
+    "fixtureResponse": "<<<EDIT: tsconfig.json>>>\n<<<SEARCH>>>\n{\"compilerOptions\":{\"module\":\"ESNext\",\"moduleResolution\":\"NodeNext\",\"strict\":true},\"files\":[\"sample.ts\"]}\n<<<REPLACE>>>\n{\"compilerOptions\":{\"module\":\"NodeNext\"}}\n<<<END>>>",
+    "route": "doctor-config",
+    "maxOutput": 8192
+  },
+  "budgets": {
+    "requests": 3,
+    "inputBytes": 90000,
+    "inputTokensEstimated": 35000,
+    "outputTokens": 24576,
+    "toolCalls": 46,
+    "repairs": 2,
+    "timeoutMs": 180000,
+    "trialMs": 270000,
+    "providerMs": 75000,
+    "toolMs": 30000,
+    "verificationMs": 30000,
+    "verificationReserveMs": 30000
+  },
+  "contextFiles": [
+    "tsconfig.json"
+  ]
+}

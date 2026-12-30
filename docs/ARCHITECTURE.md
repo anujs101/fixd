@@ -17,7 +17,7 @@ fixd/
 │   ├── undo.ts                # Backup restoration
 │   ├── update.ts              # Self-update from npm
 │   └── lib/                   # Shared modules
-│       ├── llm.ts             # Endpoint-based LLM client
+│       ├── llm.ts             # Endpoint-based LLM client: streaming, retries, cut-off replies
 │       ├── agent.ts           # Session state + system prompt
 │       ├── endpoints.ts       # Endpoint config + migration
 │       ├── discovery.ts       # Stack Discovery Engine
@@ -33,7 +33,7 @@ fixd/
 │       ├── command-classifier.ts # 3-stage safety pipeline
 │       ├── display.ts         # Terminal UI primitives
 │       ├── context7.ts        # Live library doc fetcher
-│       ├── versionCheck.ts    # Cached npm update checker
+│       ├── versionCheck.ts    # Reads the current fixd version
 │       └── adapters/          # LLM compatibility adapters
 │           ├── dispatch.ts    # Routes by compatibility type
 │           ├── openai.ts      # OpenAI-compatible (/chat/completions)
@@ -44,6 +44,7 @@ fixd/
 │   ├── index.ts               # Barrel export for compiled binary bundling
 │   ├── env/plugin.ts          # Environment variable validation
 │   ├── typescript/plugin.ts   # tsc --noEmit
+│   ├── javascript/plugin.ts   # Syntax and relative imports, parsed without running project code
 │   ├── prisma/plugin.ts       # prisma validate + generate
 │   ├── dependencies/plugin.ts # Lockfile + missing deps
 │   ├── git/plugin.ts          # Uncommitted changes, detached HEAD
@@ -60,10 +61,10 @@ fixd/
 │   ├── scanFiles.ts           # Project scanner (never throws)
 │   ├── fixEnv.ts              # 7 hardcoded issue detectors + auto-fixers
 │   └── executeCommand.ts      # Safe command execution (never throws)
-├── tests/                     # 18 test files (174 tests)
+├── tests/                     # Unit, integration and acceptance tests
 │   ├── unit/                  # 10 unit test files
 │   ├── integration/           # 2 integration test files
-│   ├── acceptance/            # 6 end-to-end test files (22 tests)
+│   ├── acceptance/            # End-to-end tests that call configured providers
 │   └── fixtures/              # Test project templates
 ├── docs/                      # Documentation
 ├── .claude/                   # Claude Code project context

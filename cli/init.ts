@@ -3,7 +3,7 @@ import chalk from "chalk";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { execa } from "execa";
-import { askStream } from "./lib/llm.js";
+import { ask } from "./lib/llm.js";
 import { proposeAndApply, resetBackupSession } from "./lib/patcher.js";
 import { fetchDocsForStack, formatDocsForPrompt } from "./lib/context7.js";
 import { runCommand } from "./lib/executor.js";
@@ -426,13 +426,10 @@ export async function runInit(useDefaults = false) {
 
     let fullResponse = "";
     try {
-        for await (const chunk of askStream(scaffoldPrompt, "generate", SCAFFOLD_SYSTEM_PROMPT)) {
-            fullResponse += chunk;
-            const fileCount = (fullResponse.match(/<<<WRITE:/g) ?? []).length;
-            if (fileCount > 0) {
-                genSpinner.text = `generating... (${fileCount} file${fileCount > 1 ? "s" : ""} so far)`;
-            }
-        }
+        fullResponse = await ask(scaffoldPrompt, "generate", SCAFFOLD_SYSTEM_PROMPT, textSoFar => {
+            const fileCount = (textSoFar.match(/<<<WRITE:/g) ?? []).length;
+            genSpinner.text = fileCount ? `generating... (${fileCount} file${fileCount > 1 ? "s" : ""} so far)` : "generating project...";
+        });
     } catch (err: any) {
         genSpinner.stop();
         warn(`Scaffold generation failed: ${err.message}`);

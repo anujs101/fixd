@@ -3,7 +3,24 @@
 // Auth: API key passed as query parameter (?key=...).
 
 import type { Endpoint } from "../endpoints.js";
-import type { ChatPayload } from "./openai.js";
+import { REUSE_CONNECTIONS, type ChatPayload } from "./openai.js";
+import { isWholeReply, normalizeStream } from "./stream.js";
+
+function toText(data: any): string | undefined {
+  const parts = data?.candidates?.[0]?.content?.parts;
+  return Array.isArray(parts) ? parts.map(part => part?.thought ? "" : part?.text ?? "").join("") : undefined;
+}
+
+/** A reply cut off at the output limit is "length", as in the OpenAI format. A blocked prompt has no candidate. */
+function toFinishReason(data: any): string | undefined {
+  const reason = data?.candidates?.[0]?.finishReason ?? data?.promptFeedback?.blockReason;
+  return reason === "MAX_TOKENS" ? "length" : reason ?? undefined;
+}
+
+function toUsage(usage: any) {
+  return usage && { prompt_tokens: usage.promptTokenCount, completion_tokens: usage.candidatesTokenCount,
+    prompt_tokens_details: { cached_tokens: usage.cachedContentTokenCount } };
+}
 
 function toGeminiContents(messages: ChatPayload["messages"]) {
   // Gemini uses "contents" array with role: "user" | "model"
@@ -49,21 +66,20 @@ export async function geminiFetch(
     method: "POST",
     signal: payload.signal,
     redirect: payload.redirect,
+    keepalive: REUSE_CONNECTIONS,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
 
   if (!res.ok) return res;
 
-  if (!payload.stream) {
+  if (!payload.stream || isWholeReply(res)) {
     const data = await res.json() as Record<string, unknown>;
-    const text = (data as any)?.candidates?.[0]?.content?.parts?.[0]?.text;
-    const finishReason = (data as any)?.candidates?.[0]?.finishReason ?? "stop";
     const normalized = {
-      usage: { prompt_tokens: (data as any).usageMetadata?.promptTokenCount, completion_tokens: (data as any).usageMetadata?.candidatesTokenCount, prompt_tokens_details: { cached_tokens: (data as any).usageMetadata?.cachedContentTokenCount } },
+      usage: toUsage((data as any).usageMetadata),
       choices: [{
-        message: { role: "assistant", content: text },
-        finish_reason: finishReason,
+        message: { role: "assistant", content: toText(data) },
+        finish_reason: toFinishReason(data) ?? "stop",
       }],
     };
     return new Response(JSON.stringify(normalized), {
@@ -72,42 +88,7 @@ export async function geminiFetch(
     });
   }
 
-  // Streaming: Gemini sends SSE with "text" field in the JSON
-  const reader = res.body?.getReader();
-  if (!reader) throw new Error("No response body for streaming request");
-
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
-    async start(controller) {
-      const decoder = new TextDecoder();
-      let buffer = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) {
-          controller.enqueue(encoder.encode("data: [DONE]\n"));
-          controller.close();
-          return;
-        }
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          try {
-            const event = JSON.parse(line.slice(6));
-            const text = event?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (text) {
-              const oai = { choices: [{ delta: { content: text } }] };
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify(oai)}\n`));
-            }
-          } catch { /* skip */ }
-        }
-      }
-    },
-  });
-
-  return new Response(stream, {
-    status: res.status,
-    headers: { "content-type": "text/event-stream" },
-  });
+  return normalizeStream(res, event => ({
+    text: toText(event), finish: toFinishReason(event), usage: toUsage(event.usageMetadata), model: event.modelVersion, error: event.error,
+  }));
 }

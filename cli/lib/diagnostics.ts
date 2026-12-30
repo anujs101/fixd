@@ -1,3 +1,4 @@
+import { toolDeadline } from "./session-budget.js";
 import { event } from "./session-budget.js";
 import { sessionInteraction } from "./session-interaction.js";
 import { commandEnvironment } from "./execution-policy.js";
@@ -55,7 +56,7 @@ interface StackChecker {
     /** Files whose existence confirms this stack */
     indicators: string[];
     /** Optional: file must contain this text to confirm */
-    indicatorContent?: { file: string; contains: string };
+    indicatorContent?: Record<string, string>;
     /** Command to run (bin will be auto-resolved if local) */
     command: string;
     /** Alternate commands tried in order if the primary fails with ENOENT */
@@ -146,11 +147,11 @@ function parseCargo(stdout: string, stderr: string, projectPath: string): Parsed
     return errors;
 }
 
-/** go vet / go build: file:line:col: message */
+/** go vet / go build: file:line:col: message. vet prefixes type errors with "vet: ". */
 function parseGo(stdout: string, stderr: string, projectPath: string): ParsedError[] {
     const errors: ParsedError[] = [];
     const out = stdout + "\n" + stderr;
-    const re = /^([^:#\n]+\.go):(\d+)(?::(\d+))?:\s+(.+)$/gm;
+    const re = /^(?:vet: )?(?:\.\/)?([^:#\n]+\.go):(\d+)(?::(\d+))?:\s+(.+)$/gm;
     let m;
     while ((m = re.exec(out)) !== null) {
         errors.push({
@@ -214,22 +215,23 @@ function parseGeneric(stdout: string, stderr: string, _projectPath: string): Par
 const STACK_CHECKERS: StackChecker[] = [
     {
         stack: "JavaScript (ESLint)",
-        indicators: [".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yaml", "eslint.config.js", "eslint.config.mjs"],
+        indicators: [".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yaml", ".eslintrc.yml", "eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", "eslint.config.mts", "eslint.config.cts"],
         command: "node_modules/.bin/eslint . --ext .js,.jsx,.ts,.tsx --format json --max-warnings 0",
-        fallbacks: ["npx --no eslint . --ext .js,.jsx,.ts,.tsx --format json --max-warnings 0"],
+        fallbacks: ["eslint . --ext .js,.jsx,.ts,.tsx --format json --max-warnings 0", "npx --no eslint . --ext .js,.jsx,.ts,.tsx --format json --max-warnings 0"],
         parseOutput: parseEslint,
     },
     {
         stack: "Python (mypy)",
         indicators: ["mypy.ini", ".mypy.ini", "pyproject.toml"],
-        indicatorContent: { file: "pyproject.toml", contains: "[tool.mypy]" },
+        indicatorContent: { "pyproject.toml": "[tool.mypy]" },
         command: "mypy . --ignore-missing-imports",
         fallbacks: ["python -m mypy . --ignore-missing-imports", "python3 -m mypy . --ignore-missing-imports"],
         parseOutput: parseMypyFlake8,
     },
     {
         stack: "Python (flake8)",
-        indicators: ["setup.cfg", ".flake8", "tox.ini", "requirements.txt", "pyproject.toml", "setup.py"],
+        indicators: ["setup.cfg", ".flake8", "tox.ini"],
+        indicatorContent: { "setup.cfg": "[flake8]", "tox.ini": "[flake8]" },
         command: "flake8 .",
         fallbacks: ["python -m flake8 .", "python3 -m flake8 ."],
         parseOutput: parseMypyFlake8,
@@ -280,7 +282,7 @@ const STACK_CHECKERS: StackChecker[] = [
 
 async function executeCommand(command: string, cwd: string, timeout: number): Promise<{ stdout: string; stderr: string; exitCode: number }> {
     return new Promise(resolve => {
-        exec(command, { cwd, timeout, env: commandEnvironment(), maxBuffer: 5 * 1024 * 1024 }, (error, stdout, stderr) => {
+        exec(command, { cwd, timeout: toolDeadline(timeout, true), signal: sessionInteraction()?.signal, env: commandEnvironment(), maxBuffer: 5 * 1024 * 1024 }, (error, stdout, stderr) => {
             resolve({
                 stdout: (stdout ?? "").trim(),
                 stderr: (stderr || error?.message || "").trim(),
@@ -293,21 +295,13 @@ async function executeCommand(command: string, cwd: string, timeout: number): Pr
 function detectApplicableCheckers(projectPath: string): StackChecker[] {
     const applicable: StackChecker[] = [];
     for (const checker of STACK_CHECKERS) {
-        const indicatorFound = checker.indicators.some((file) =>
-            fs.existsSync(path.join(projectPath, file))
-        );
-        if (!indicatorFound) continue;
-
-        // Optional content check
-        if (checker.indicatorContent) {
-            const { file, contains } = checker.indicatorContent;
-            try {
-                const content = fs.readFileSync(path.join(projectPath, file), "utf-8");
-                if (!content.includes(contains)) continue;
-            } catch { continue; }
-        }
-
-        applicable.push(checker);
+        if (checker.indicators.some(file => {
+            const location = path.join(projectPath, file);
+            const contains = checker.indicatorContent?.[file];
+            if (!contains) return fs.existsSync(location);
+            try { return fs.readFileSync(location, "utf-8").includes(contains); }
+            catch { return false; }
+        })) applicable.push(checker);
     }
     return applicable;
 }
@@ -373,13 +367,15 @@ export async function runDiagnostics(projectPath: string): Promise<CheckerResult
                 errors,
                 warnings,
                 skipped: false,
+                ...(lastResult.exitCode !== 0 && !errors.length
+                    ? { skipReason: (lastResult.stderr || lastResult.stdout).split("\n").find(line => line.trim())?.trim().slice(0, 300) || `exited with status ${lastResult.exitCode}` } : {}),
                 durationMs: Date.now() - start,
             };
         })
     );
 
     if (sessionInteraction()) for (const result of results) event("legacy-check", {
-        stack: result.stack, status: result.status ?? "unavailable",
+        check: path.basename(result.checker.split(" ")[0]), status: result.status ?? "unavailable",
         errors: result.errors.length, warnings: result.warnings.length,
     });
     return results;
