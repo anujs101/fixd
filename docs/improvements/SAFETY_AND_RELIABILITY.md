@@ -14,4 +14,6 @@ Repository guidance, persisted memory and retrieved context are untrusted eviden
 
 Doctor's scanner and checker subprocesses inherit only `PATH`, `LANG`, and `TERM`, as do the existing approved command and semantic check runners. Go cannot run without its cache folders, so they also receive `GOCACHE`, `GOPATH` and, if set, `GOMODCACHE`. `HOME` stays withheld.
 
-Each approved project check runs in its own process group without input. When it runs out of time, is cancelled, or fixd itself ends, the whole group is stopped, so no test worker or server is left behind. A check that runs out of time twice is not started again in that session. The provider adapters still use credentials in the parent process. This controls environment inheritance. Approved project tools retain access to files and other resources available to the current account.
+Each approved project check runs in its own process group without input. When it runs out of time, is cancelled, or fixd itself ends, the whole group is stopped, so no test worker or server is left behind. A check that runs out of time twice is not started again in that session.
+
+`~/.config/fixd/config.json` holds API keys and is saved so that only its owner can read it. A file saved by an older version is corrected the next time fixd reads it. The provider adapters still use credentials in the parent process. This controls environment inheritance. Approved project tools retain access to files and other resources available to the current account.
