@@ -1,5 +1,5 @@
 import { realpath } from "node:fs/promises";
-import { formatSemanticFailureOutput, runSemanticChecks, withDiscoveredChecks, withSemanticChecks } from "./lib/semantic-checks.js";
+import { formatSemanticFailureOutput, projectTests, runSemanticChecks, withDiscoveredChecks, withSemanticChecks } from "./lib/semantic-checks.js";
 import { sessionStopReason, withSessionBudget } from "./lib/session-budget.js";
 import { rememberVerifiedRepair } from "./lib/verified-memory.js";
 import { compareChecks, normalizeChecks } from "./lib/verification.js";
@@ -486,7 +486,8 @@ async function runApprovedDoctor(projectPath: string, fast: boolean, request?: s
 
     const scanContext = buildScanContext(projectPath, scan, diagContext);
     // ── Phase 4: LLM analysis ──────────────────────────────────────────
-    const initialSemantic = await runSemanticChecks(projectPath);
+    const testSpinner = projectTests() === "approved" ? spin("running the project's tests...") : undefined;
+    const initialSemantic = await runSemanticChecks(projectPath).finally(() => testSpinner?.stop());
     const checks = [...normalizeChecks(projectPath, "plugin", checkerPhase.checkerResults),
         ...normalizeChecks(projectPath, "legacy", scanResult.legacyResults ?? []), ...initialSemantic];
     reportFindings(checks, issues.length);

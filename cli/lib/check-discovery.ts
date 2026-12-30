@@ -10,11 +10,19 @@ export type Check = {
     directory?: string;
     /** Set for discovered Python tests, whose runners signal a missing or empty run like a failure. */
     framework?: "pytest" | "unittest";
+    /** Set for checks from .fixd-checks.json, which carry their own time limit. */
+    configured?: true;
 };
 export type Manifest = { checks: Check[]; fingerprint: string; uncovered?: string[] };
 
 export const MAX_CHECKS = 8;
-const TIMEOUT = 60_000;
+export const MAX_CHECK_MS = 1_800_000;
+
+/** FIXD_CHECK_TIMEOUT_MS sets how long each discovered test command may take. */
+function checkTimeout(): number {
+    const configured = Number(process.env.FIXD_CHECK_TIMEOUT_MS);
+    return Number.isSafeInteger(configured) && configured >= 1000 && configured <= MAX_CHECK_MS ? configured : 300_000;
+}
 
 function packageTest(root: string, directory = "") {
     const text = readProjectText(root, directory ? `${directory}/package.json` : "package.json");
@@ -51,7 +59,7 @@ function pythonChecks(root: string): Check[] {
     const read = (file: string) => readProjectText(root, file) ?? "";
     const environment = [".venv", "venv"].map(name => path.join(root, name, "bin", "python")).find(file => existsSync(file));
     const check = (id: string, framework: NonNullable<Check["framework"]>, args: string[]): Check =>
-        ({ id, executable: environment ?? "python3", args: ["-B", "-m", framework, ...args], timeoutMs: TIMEOUT, framework });
+        ({ id, executable: environment ?? "python3", args: ["-B", "-m", framework, ...args], timeoutMs: checkTimeout(), framework });
 
     const commands = `${read("tox.ini")}\n${read("Makefile")}`;
     if (/(?:\{envpython\}|\bpython3?)\s+-m\s+unittest\b/.test(commands)) return [check("python-unittest", "unittest", [])];
@@ -81,10 +89,10 @@ export function discoverChecks(root: string): Manifest | null {
     const manager = main?.manager ?? "npm";
     if (main?.scripts) {
         scripts["."] = main.scripts;
-        checks.push({ id: "package-test", executable: manager, args: ["run", "test"], timeoutMs: TIMEOUT });
+        checks.push({ id: "package-test", executable: manager, args: ["run", "test"], timeoutMs: checkTimeout() });
     }
     if (readProjectText(root, "go.mod") !== null)
-        checks.push({ id: "go-test", executable: "go", args: ["test", "./..."], timeoutMs: TIMEOUT });
+        checks.push({ id: "go-test", executable: "go", args: ["test", "./..."], timeoutMs: checkTimeout() });
     checks.push(...pythonChecks(root));
 
     // A root test script is the project's own entry point for its packages.
@@ -95,7 +103,7 @@ export function discoverChecks(root: string): Manifest | null {
     const covered = packages.slice(0, Math.max(0, MAX_CHECKS - checks.length));
     for (const { directory, manager: own, scripts: defined } of covered) {
         scripts[directory] = defined;
-        checks.push({ id: `package-test:${directory}`, executable: own ?? manager, args: ["run", "test"], timeoutMs: TIMEOUT, directory });
+        checks.push({ id: `package-test:${directory}`, executable: own ?? manager, args: ["run", "test"], timeoutMs: checkTimeout(), directory });
     }
     if (!checks.length) return null;
     return { checks, uncovered: packages.slice(covered.length).map(({ directory }) => directory),

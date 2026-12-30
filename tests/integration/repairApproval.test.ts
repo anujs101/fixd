@@ -43,6 +43,7 @@ vi.mock("../../cli/lib/display.js", () => ({
     prompt: vi.fn(async () => "exit"),
     bye: vi.fn(),
     spin: () => { ui.spinning++; return { stop() { ui.spinning--; } }; },
+    spinnerNote: vi.fn(),
 }));
 
 let root: string;

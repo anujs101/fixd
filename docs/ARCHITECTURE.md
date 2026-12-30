@@ -17,6 +17,7 @@ fixd/
 │   ├── undo.ts                # Backup restoration
 │   ├── update.ts              # Self-update from npm
 │   └── lib/                   # Shared modules
+│       ├── check-process.ts   # Runs one project check and everything it starts
 │       ├── llm.ts             # Endpoint-based LLM client: streaming, retries, cut-off replies
 │       ├── agent.ts           # Session state + system prompt
 │       ├── endpoints.ts       # Endpoint config + migration

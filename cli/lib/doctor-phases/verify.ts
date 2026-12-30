@@ -1,6 +1,7 @@
 import { event } from "../session-budget.js";
 import { sessionInteraction } from "../session-interaction.js";
-import { runSemanticChecks } from "../semantic-checks.js";
+import { spin } from "../display.js";
+import { projectTests, runSemanticChecks } from "../semantic-checks.js";
 import { discoverStack } from "../discovery.js";
 import { filterByStack } from "../checker-loader.js";
 import { buildIssueGraph } from "../issue-graph.js";
@@ -49,7 +50,8 @@ export async function captureVerification(projectPath: string, allPlugins: Check
         runPluginChecks(projectPath, activePlugins),
         runDiagnostics(projectPath),
     ]);
-    const semantic = await runSemanticChecks(projectPath);
+    const spinner = projectTests() === "approved" ? spin("running the project's tests...") : undefined;
+    const semantic = await runSemanticChecks(projectPath).finally(() => spinner?.stop());
     return {
         checks: [
             ...scannerCheck(projectPath, issues),

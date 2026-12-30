@@ -1,28 +1,28 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { promisify, stripVTControlCharacters } from "node:util";
-import { discoverChecks, emptyRunReason, MAX_CHECKS, type Check, type Manifest } from "./check-discovery.js";
+import { stripVTControlCharacters } from "node:util";
+import { discoverChecks, emptyRunReason, MAX_CHECK_MS, MAX_CHECKS, type Check, type Manifest } from "./check-discovery.js";
+import { runCheckProcess } from "./check-process.js";
 import { redactContext } from "./context-budget.js";
+import { spinnerNote } from "./display.js";
 import { loadConfig } from "./endpoints.js";
 import { commandEnvironment } from "./execution-policy.js";
 import { projectFile, readProjectText } from "./project-path.js";
-import { consumeBudget, event, toolDeadline } from "./session-budget.js";
+import { consumeBudget, event, runOffClock } from "./session-budget.js";
 import { sessionInteraction } from "./session-interaction.js";
 import { normalizeChecks, type CheckRun, type CheckStatus } from "./verification.js";
 
 const CONFIG = ".fixd-checks.json";
 const MAX_FAILURE_OUTPUT = 2048;
-const exec = promisify(execFile);
-const approval = new AsyncLocalStorage<{ root: string; manifest: Manifest; discovered?: boolean }>();
+const approval = new AsyncLocalStorage<{ root: string; manifest: Manifest; discovered?: boolean; timeouts: Map<string, number> }>();
 
 /** An executable form of an answer the user gave. `failure` is what the command prints when the answer is violated. */
 export type RequirementCheck = { executable: string; args: string[]; failure: string };
 export const REQUIREMENT_CHECK = "confirmed-requirement";
 const requirement = new AsyncLocalStorage<{ root: string; check?: RequirementCheck; unavailable?: string; declined?: boolean }>();
-type Status = { checker: string; status: CheckStatus; reason?: string; output?: string; streams?: string };
+type Status = { checker: string; status: CheckStatus; reason?: string; output?: string; streams?: string; timedOut?: boolean };
 
 function failureExcerpt(stdout: string, stderr: string, endpointKeys: string[]): string {
     const text = stripVTControlCharacters([stderr, stdout].filter(Boolean).join("\n"))
@@ -70,18 +70,23 @@ function readManifest(root: string): Manifest | null {
             typeof item.executable !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/.test(item.executable) ||
             !Array.isArray(item.args) || item.args.length > 24 || item.args.some(arg =>
                 typeof arg !== "string" || arg.length > 512 || /[\x00-\x1f\x7f]/.test(arg)) ||
-            !Number.isSafeInteger(item.timeoutMs) || item.timeoutMs! < 10 || item.timeoutMs! > 60_000) {
-            throw new Error("Invalid semantic check. Supply a unique id, executable name, literal argv and timeoutMs (10–60000).");
+            !Number.isSafeInteger(item.timeoutMs) || item.timeoutMs! < 10 || item.timeoutMs! > MAX_CHECK_MS) {
+            throw new Error(`Invalid semantic check. Supply a unique id, executable name, literal argv and timeoutMs (10–${MAX_CHECK_MS}).`);
         }
         ids.add(item.id);
-        return { id: item.id, executable: item.executable, args: [...item.args], timeoutMs: item.timeoutMs! };
+        return { id: item.id, executable: item.executable, args: [...item.args], timeoutMs: item.timeoutMs!, configured: true };
     });
     return { checks, fingerprint: createHash("sha256").update(text).digest("hex") };
 }
 
+function duration(ms: number): string {
+    const [amount, unit] = ms % 60_000 === 0 ? [ms / 60_000, "minute"] : [ms / 1000, "second"];
+    return `${amount} ${unit}${amount === 1 ? "" : "s"}`;
+}
+
 function describeChecks(manifest: Manifest): string {
     const lines = manifest.checks.map(({ id, executable, args, timeoutMs, directory }) =>
-        `${id}: ${JSON.stringify([executable, ...args])}${directory ? ` in ${directory}` : ""} (timeout ${timeoutMs} ms)`);
+        `${id}: ${JSON.stringify([executable, ...args])}${directory ? ` in ${directory}` : ""} (up to ${duration(timeoutMs)})`);
     const { uncovered = [] } = manifest;
     if (uncovered.length) lines.push(`Not covered: ${uncovered.length} more workspace packages with tests (${uncovered.slice(0, 10).join(", ")}${uncovered.length > 10 ? ", …" : ""})`);
     return lines.join("\n");
@@ -95,7 +100,7 @@ export async function withDiscoveredChecks<T>(root: string, approve: (descriptio
     const manifest = discoverChecks(canonical);
     if (!manifest) return unapproved();
     if (!await approve(describeChecks(manifest))) return requirement.run({ root: canonical, declined: true }, run);
-    return approval.run({ root: canonical, manifest, discovered: true }, unapproved);
+    return approval.run({ root: canonical, manifest, discovered: true, timeouts: new Map() }, unapproved);
 }
 
 /** Whether this session may run the project's tests, and if not, why. */
@@ -108,7 +113,7 @@ export async function withSemanticChecks<T>(root: string, approve: (description:
     const manifest = readManifest(canonical);
     if (!manifest) throw new Error("Create .fixd-checks.json before enabling semantic checks");
     if (!await approve(describeChecks(manifest))) throw new Error("Semantic checks were declined");
-    return approval.run({ root: canonical, manifest }, () => requirement.run({ root: canonical }, run));
+    return approval.run({ root: canonical, manifest, timeouts: new Map() }, () => requirement.run({ root: canonical }, run));
 }
 
 function normalizeStatuses(root: string, results: Status[]): CheckRun[] {
@@ -120,34 +125,57 @@ function normalizeStatuses(root: string, results: Status[]): CheckRun[] {
     })));
 }
 
+/** Shows which check is running once it takes long enough to wonder. */
+function showProgress(id: string, started: number) {
+    let shown = false;
+    const timer = setInterval(() => {
+        const seconds = Math.round((Date.now() - started) / 1000);
+        if (seconds < 3) return;
+        shown = true;
+        spinnerNote(`${id}, ${seconds}s`);
+    }, 1000);
+    return () => { clearInterval(timer); if (shown) spinnerNote(""); };
+}
+
+async function runCheck(root: string, check: Check): Promise<Status> {
+    const checker = check.id;
+    consumeBudget({ toolCalls: 1 });
+    let limit = 0;
+    const outcome = await runOffClock(check.timeoutMs, deadline => {
+        limit = Math.max(1, Math.round(deadline));
+        return runCheckProcess(check.executable, check.args, { cwd: path.join(root, check.directory ?? ""), env: commandEnvironment(),
+            timeoutMs: limit, signal: sessionInteraction()?.signal });
+    });
+    const { stdout, stderr, code, signal, stopped, startError } = outcome;
+    if (startError) return startError.code === "ENOENT" ? { checker, status: "unavailable", reason: `${check.executable} is not installed` }
+        : { checker, status: "error", reason: `${check.executable} could not be started (${startError.code})` };
+    if (stopped === "cancelled") return { checker, status: "error", reason: "it was cancelled" };
+    if (stopped === "timeout") return { checker, status: "error", timedOut: true, reason: limit < check.timeoutMs
+        ? `it did not finish within ${duration(limit)}, the most this session allows`
+        : `it did not finish within ${duration(limit)}. ${check.configured ? `timeoutMs in ${CONFIG}` : "FIXD_CHECK_TIMEOUT_MS"} changes this limit` };
+    if (code === null) return { checker, status: "error", reason: `it was stopped by ${signal ?? "the system"}` };
+
+    const streams = [stderr, stdout].filter(Boolean).join("\n");
+    const empty = emptyRunReason(check, code, streams);
+    if (empty) return { checker, status: "unavailable", reason: empty, streams };
+    if (code === 0) return { checker, status: "passed" };
+    let output: string | undefined;
+    if (streams) {
+        const { endpoints } = await loadConfig();
+        const keys = Array.isArray(endpoints)
+            ? endpoints.map(endpoint => endpoint?.apiKey).filter((key): key is string => typeof key === "string" && key.length >= 8)
+            : [];
+        output = failureExcerpt(stdout, stderr, keys);
+    }
+    return { checker, status: "failed", output, streams, reason: `Check exited with status ${code}` };
+}
+
 async function executeCheck(root: string, check: Check): Promise<Status> {
     const started = Date.now();
-    let result: Status;
-    try {
-        consumeBudget({ toolCalls: 1 });
-        const { stdout, stderr } = await exec(check.executable, check.args, { cwd: path.join(root, check.directory ?? ""), env: commandEnvironment(), shell: false,
-            timeout: toolDeadline(check.timeoutMs), signal: sessionInteraction()?.signal, maxBuffer: 256 * 1024 });
-        const empty = emptyRunReason(check, 0, `${stderr}\n${stdout}`);
-        result = empty ? { checker: check.id, status: "unavailable", reason: empty } : { checker: check.id, status: "passed" };
-    } catch (error) {
-        const failure = error as {
-            code?: number | string; killed?: boolean; signal?: string; stdout?: string; stderr?: string;
-        };
-        const streams = [failure.stderr, failure.stdout].filter(Boolean).join("\n");
-        const empty = typeof failure.code === "number" ? emptyRunReason(check, failure.code, streams) : undefined;
-        const status = empty || failure.code === "ENOENT" ? "unavailable"
-            : failure.killed || failure.signal || typeof failure.code !== "number" ? "error" : "failed";
-        let output: string | undefined;
-        if (status === "failed" && streams) {
-            const { endpoints } = await loadConfig();
-            const keys = Array.isArray(endpoints)
-                ? endpoints.map(endpoint => endpoint?.apiKey).filter((key): key is string => typeof key === "string" && key.length >= 8)
-                : [];
-            output = failureExcerpt(failure.stdout ?? "", failure.stderr ?? "", keys);
-        }
-        result = { checker: check.id, status, output, streams, reason: empty ?? (status === "failed"
-            ? `Check exited with status ${failure.code}` : failure.code === "ENOENT" ? `${check.executable} is not installed` : "Check could not complete within execution limits") };
-    }
+    const stopProgress = showProgress(check.id, started);
+    const result = await runCheck(root, check)
+        .catch((error: Error): Status => ({ checker: check.id, status: "error", reason: error.message }))
+        .finally(stopProgress);
     if (sessionInteraction()) event("semantic-check", {
         check: check.id, status: result.status, durationMs: Date.now() - started,
     });
@@ -221,7 +249,14 @@ async function runProjectChecks(root: string): Promise<CheckRun[]> {
     const results: Status[] = [];
     for (const check of pinned.checks) {
         if (!stillApproved()) return unavailable("Semantic check configuration changed. Review it in a new session.");
-        results.push(await executeCheck(root, check));
+        const timeouts = state.timeouts.get(check.id) ?? 0;
+        if (timeouts >= 2) {
+            results.push({ checker: check.id, status: "unavailable", reason: "it ran out of time twice in this session, so it was not started again" });
+            continue;
+        }
+        const result = await executeCheck(root, check);
+        if (result.timedOut) state.timeouts.set(check.id, timeouts + 1);
+        results.push(result);
     }
     if (!stillApproved()) return unavailable("Semantic check configuration changed during verification");
     return normalize(results).map((result, index) => result.status === "failed"

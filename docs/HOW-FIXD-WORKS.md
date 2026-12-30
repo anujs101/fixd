@@ -116,6 +116,12 @@ and, when the root has no test script, the `test` scripts of up to eight workspa
 past that limit are named in the approval prompt. The user approves the exact commands once per session.
 A Python run without its runner or without any tests is `unavailable`, never passed or failed.
 
+`cli/lib/check-process.ts` runs each command in its own process group and keeps the first and last
+128 KB of each output stream, so a suite that prints more still gets a verdict. A command may take
+5 minutes (`FIXD_CHECK_TIMEOUT_MS`, or `timeoutMs` in `.fixd-checks.json`, up to 30 minutes). Test time
+does not count towards the default 10-minute session limit. If `FIXD_BUDGET_ELAPSED_MS` is set, that
+limit counts everything, which keeps evaluation runs inside their fixed time.
+
 `checkers/javascript/plugin.ts` follows the project's entry points through relative imports and reports
 files that do not parse and imports that point at nothing. It leans towards silence: lazy or guarded
 requires, git-ignored files, build folders and syntax handled by a transpiler are not reported.

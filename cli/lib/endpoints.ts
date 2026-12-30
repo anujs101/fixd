@@ -10,6 +10,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { replaceFile } from "./file-journal.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -60,6 +61,7 @@ export const CONFIG_PATH = path.join(CONFIG_DIR, "config.json");
 export async function loadConfig(): Promise<FixdConfig> {
   try {
     const raw = await fs.readFile(CONFIG_PATH, "utf-8");
+    await makePrivate().catch(() => {});
     const parsed = JSON.parse(raw);
     // Basic migration: ensure routing has all task keys
     const config: FixdConfig = {
@@ -73,11 +75,16 @@ export async function loadConfig(): Promise<FixdConfig> {
   }
 }
 
+/** The config holds API keys. Older versions saved it readable by every account on the machine. */
+async function makePrivate(): Promise<void> {
+  if (process.platform === "win32") return;
+  const { mode } = await fs.stat(CONFIG_PATH);
+  if (mode & 0o077) await fs.chmod(CONFIG_PATH, 0o600);
+}
+
 export async function saveConfig(config: FixdConfig): Promise<void> {
-  await fs.mkdir(CONFIG_DIR, { recursive: true });
-  const tmp = CONFIG_PATH + ".tmp";
-  await fs.writeFile(tmp, JSON.stringify(config, null, 2), "utf-8");
-  await fs.rename(tmp, CONFIG_PATH);
+  await fs.mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
+  await replaceFile(CONFIG_PATH, JSON.stringify(config, null, 2), 0o600);
 }
 
 // ─── Config cache ─────────────────────────────────────────────────────────────

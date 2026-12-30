@@ -179,7 +179,8 @@ export async function runRepairLoop(
         clarified = true;
         if (requirements.length) {
           // The baseline has to include the check that verifies an answer.
-          const baseline = await runSemanticChecks(projectPath);
+          const testSpinner = spin("running the project's tests...");
+          const baseline = await runSemanticChecks(projectPath).finally(() => testSpinner.stop());
           checks = [...staticChecks, ...baseline];
           semanticOutput = formatSemanticFailureOutput(baseline);
         }

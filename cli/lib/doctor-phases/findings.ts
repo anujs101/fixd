@@ -24,7 +24,7 @@ export function reportFindings(checks: CheckRun[], scanIssues: number): void {
     const incomplete = checks.filter(check => check.status === "error" || check.status === "unavailable");
     const passedTests = checks.filter(check => check.id.startsWith("semantic:") && check.status === "passed");
     section("result");
-    for (const check of incomplete) warn(`${name(check)} could not run: ${check.reason ?? "no readable result"}`);
+    for (const check of incomplete) warn(`${name(check)} ${check.status === "error" ? "gave no result" : "could not run"}: ${check.reason ?? "no readable result"}`);
     if (failed.length) error(`Problems found: ${names(failed)}`);
     else if (scanIssues) error(`Problems found: project scan (${scanIssues})`);
     else if (incomplete.length) info("The checks that ran found no issues. The result is incomplete.");
