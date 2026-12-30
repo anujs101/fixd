@@ -203,7 +203,8 @@ export async function runRepairLoop(
       resetSession();
       setActiveProject(projectPath);
 
-      const responses = await sendMessage(fixPrompt, "diagnose").catch(error => {
+      const fixSpinner = spin("asking the model for a fix...");
+      const responses = await sendMessage(fixPrompt, "diagnose").finally(() => fixSpinner.stop()).catch(error => {
         warn(error instanceof Error ? error.message : "Repair model request failed");
         return null;
       });

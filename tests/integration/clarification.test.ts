@@ -20,6 +20,7 @@ const session = vi.hoisted(() => ({
     warnings: [] as string[],
     answers: [] as string[],
     questions: [] as string[],
+    spinning: 0,
     approve: (_question: string): boolean => true,
     onQuestion: async () => {},
 }));
@@ -36,7 +37,7 @@ vi.mock("../../cli/lib/display.js", async importOriginal => ({
     ...await importOriginal<typeof import("../../cli/lib/display.js")>(),
     printHeader: vi.fn(), printFix: vi.fn(), printIssue: vi.fn(), printCommandResult: vi.fn(), agentSays: vi.fn(),
     agentWantsToRun: vi.fn(), section: vi.fn(), info: vi.fn(), success: vi.fn(), bye: vi.fn(), closePrompt: vi.fn(),
-    spin: () => ({ stop() {} }),
+    spin: () => { session.spinning++; return { stop() { session.spinning--; } }; },
     warn: vi.fn((message: string) => { session.warnings.push(message); }),
     confirm: vi.fn(async (question: string) => {
         const approved = session.approve(question);
@@ -241,6 +242,20 @@ describe("answered requirements are verified", () => {
         expect(state.hypotheses.map(h => h.outcome)).toEqual(["partial", "resolved"]);
         expect(requests.some(r => r.text.includes("Fix Outcome: PARTIALLY FIXED") && r.text.includes(ruleCheck.failure))).toBe(true);
         expect(await grade(ambiguous)).toEqual(allPassed);
+    });
+
+    test("a spinner runs while the request is assessed, and never while the user is asked", async () => {
+        await writeFiles({ ...ambiguous.source.clean, ...ambiguous.source.fault });
+        const spinning: Record<string, boolean[]> = { assess: [], question: [] };
+        scriptModel((...input) => { spinning.assess.push(session.spinning > 0); return assessReservation(...input); }, repairReservation);
+        session.answers = [RULE];
+        session.onQuestion = async () => { spinning.question.push(session.spinning > 0); };
+        session.spinning = 0;
+        await chat(ambiguous.userRequest);
+        expect(spinning.assess.length).toBeGreaterThan(1);
+        expect(spinning.assess).not.toContain(false);
+        expect(spinning.question).toEqual([false]);
+        expect(session.spinning).toBe(0);
     });
 
     test("a declined requirement check keeps the verdict inconclusive", async () => {

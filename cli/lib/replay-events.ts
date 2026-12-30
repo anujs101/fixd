@@ -37,7 +37,7 @@ const schemas: Record<string, Record<string, (value: unknown) => boolean>> = {
             "duplicate", "budget", "declined"),
     },
     "model-stage": { requestId: uuid, stage: one("dispatch", "headers", "response", "failure"),
-        failure: one("authentication", "rate-limit", "timeout", "cancelled", "network", "unavailable", "rejected", "invalid-response"),
+        failure: one("authentication", "rate-limit", "timeout", "cancelled", "network", "unavailable", "rejected", "invalid-response", "output-limit"),
         status: count },
     clarification: { stage: one("clear", "asked", "answered", "declined", "unassessed") },
     "budget-stop": { termination },

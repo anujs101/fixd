@@ -509,35 +509,48 @@ looks up `config.routing[task]` from `~/.config/fixd/config.json`, which the use
 `fixd config`. There is **no automatic model-capability detection** — routing is a static table the
 user fills in once; `pickModel()` in `llm.ts` is a vestigial heuristic function (kept "for backward
 compatibility with callers that use pickModel() directly," per its own comment) that isn't actually
-in the request path for `ask()`/`chat()`/`askStream()` — those all call `fetchWithRetry()` which
+in the request path for `ask()`/`chat()` — both call `complete()` which
 resolves the endpoint straight from `getRouting(config, task)`.
 
 `taskParams(task)` sets fixed `{temperature, max_tokens}` per task — `classify` is
 `{0.1, 512}` (deterministic, cheap), `generate`/`diagnose` are `{0.7, 8192}`/`{0.3, 8192}` (large
 budget for full-file patches), `chat` is `{0.7, 4096}`.
 
-### 8.3 Retry, timeout, and error handling (`fetchWithRetry`, `llm.ts:77-148`)
+### 8.3 Retry, timeout, and error handling (`complete()`, `llm.ts`)
 
-- Network-level `fetch` throw → retry with `attempt * 5` second backoff, up to `retries=3` total
-  attempts, then throw `"{endpoint} unreachable: {message}"`.
-- HTTP 429 → reads the `retry-after` response header if present, else `attempt * 15` seconds;
-  retries within budget, then throws a rate-limit error naming the wait time.
-- HTTP 401/403 → throws immediately, **no retry** (explicit design choice — a bad key won't fix
-  itself by waiting).
-- HTTP 500/502/503/504 → same backoff-and-retry as network errors.
-- Any other non-OK status → attempts to parse `{error: {message}}` from the JSON body, throws that
-  message or a generic `"{endpoint} API error {status}"`.
+`complete()` sends one request and reads its whole reply inside the same retry loop, so a failure
+halfway through a reply is handled like a failure to connect. There are at most 3 attempts.
 
-This is genuinely provider-agnostic — the retry logic operates purely on HTTP status codes and never
-inspects `endpoint.compatibility`.
+| What happened | What fixd does |
+|---|---|
+| Could not connect, or the connection dropped mid-reply | Retries after `attempt * 5` seconds. The partial text is discarded |
+| HTTP 429 | Retries after the `retry-after` header, else `attempt * 15` seconds |
+| HTTP 408, 500, 502, 503, 504, 529, or an error event inside the stream | Retries after `attempt * 5` seconds |
+| HTTP 401 or 403 | Stops. A bad key does not fix itself by waiting |
+| HTTP 400 or 422 to a streamed request | Asks once for a whole reply instead, and remembers that for the endpoint and model if it works |
+| Nothing received for 2 minutes | Stops, and says the model went quiet. `FIXD_REQUEST_TIMEOUT_MS` changes the limit |
+| Session time limit reached while text is still arriving | Stops, and names the session limit (`FIXD_BUDGET_ELAPSED_MS`, 10 minutes by default) |
+
+There is no limit on how long an active reply may take, other than the session's. Any data counts as
+activity, including reasoning and keep-alive messages. A stream that ends before the provider says
+it is finished is an error, never a short answer. Provider error text is not shown, because it can
+contain private details.
+
+`answer()` handles a reply that was cut off at the output limit. It asks once more with twice the room
+(at least 4,096 tokens) if the context and session budgets cover it. If the second reply is also cut
+off, or the provider refuses the larger limit, the partial text is returned with a warning. If there is
+no text, because the model spent the whole limit thinking, the request fails with that reason.
+
+Evaluation requests (`evaluationCompletion()`, `replayCompletion()`) are not streamed or retried, and
+keep a fixed time limit, so that recorded runs stay comparable.
 
 ### 8.4 Streaming
 
-`askStream()` yields decoded text chunks; both the OpenAI-shaped SSE parser (`llm.ts`) and each
-adapter's own stream-to-OpenAI-format transform strip `<think>...</think>` blocks (`stripThink()`)
-that some providers emit for extended-thinking models — including a partial-tag guard
-(`/<think>[\s\S]*$/i.test(visible) && !/<\/think>/i.test(visible)`) so a `<think>` tag split across
-two network chunks doesn't leak half-open thinking text into visible output.
+`ask()` and `chat()` stream every reply. Each adapter re-encodes its provider's stream as OpenAI-style
+events through `normalizeStream()` (`adapters/stream.ts`) and passes on the finish reason, with every
+provider's own name for a cut-off mapped to `length`. A server that ignores the stream option and sends
+one JSON object is read as a whole reply. `ask()` takes an optional callback that receives the text so
+far, without `<think>` blocks. `fixd init` uses it to count files.
 
 ## 9. Prompt / context construction
 
@@ -912,7 +925,7 @@ malicious comment in a source file it's asked to review) that proposes such a co
 | `memory.ts` | Yes — `tests/unit/memory.test.ts` | — | Indirectly (acceptance test checks `.fixd/memory.json` exists with `knownStack`) | Stack-pattern pruning (`pruneStackPatterns`, 90-day expiry + confidence decay) logic is more elaborate than what a quick skim of the test file's scope suggests it covers |
 | `agent.ts` | Yes — `tests/unit/agent.test.ts` | Yes — `tests/integration/agenticLoop.test.ts` | — | — |
 | repair loop / verify.ts | **None** at the unit level | **None** directly | Indirectly via `doctor.test.ts`'s full-pipeline run | The specific outcome classifications (`resolved`/`no_change`/`regression`) and stall detection have no isolated test — only observable through full-binary stdout assertions |
-| `llm.ts` / adapters | Yes — `tests/unit/llm.test.ts` | — | — | Individual provider adapters (`anthropic.ts`, `gemini.ts`, `ollama.ts`) have no dedicated unit test file — only the OpenAI-compatible shape is exercised via `llm.test.ts`'s mocking, per a scan of `tests/unit/` |
+| `llm.ts` / adapters | Yes — `tests/unit/llm.test.ts` | — | — | Individual provider adapters (`anthropic.ts`, `gemini.ts`, `ollama.ts`) have no dedicated unit test file. `tests/integration/slowReplies.test.ts` runs all four against a local server that speaks each provider's format |
 | `diagnostics.ts` (legacy stack checkers) | **None** | — | — | This entire, still-active parallel system (§18) has zero test coverage of its own |
 | `scanFiles.ts` / `fixEnv.ts` | Yes — `scanFiles.test.ts`, `fixEnv.test.ts` | — | — | — |
 | `deploy.ts` (Dockerfile generation) | — | Yes — `tests/integration/deployFlow.test.ts` | Yes — `tests/acceptance/deploy.test.ts` | — |
@@ -945,8 +958,8 @@ typed data structures.
 | Prisma CLI not found | `prismaChecker.check()` catches the `execa` throw, sets `skipped = true, skipReason = "prisma CLI not found..."`, and **skips the subsequent `prisma generate` call too** (guarded by `if (!skipped)`) |
 | A checker plugin crashes/throws | Caught per-plugin in `checkers.ts`'s `.map(p => p.check(...).catch(...))` — turned into a synthetic `CheckerResult` with a `CHECKER_ERROR` error and `skipped: true`; other checkers are unaffected (they ran in the same `Promise.all` but each has its own `.catch`) |
 | A shell command times out | `executor.ts:runCommand()` uses `execAsync` with `timeout` (default 120s, `FIXD_COMMAND_TIMEOUT` override); on timeout the promise rejects, caught and turned into a `CommandResult` with the error message as `stderr` and `exitCode` from the error object (or `1`) — never an unhandled rejection |
-| LLM request fails (network) | `fetchWithRetry()` retries up to 3 times with backoff, then throws; `agent.ts:sendMessage()` retries once more itself on non-auth errors before propagating; `agenticTurn()`'s call site catches and `warn()`s the message, returning an empty response array rather than crashing the process |
-| Invalid API key (401/403) | `fetchWithRetry()` throws immediately (no retry, by design); `sendMessage()` explicitly does **not** retry auth errors either (checks `err.message.includes("Invalid")`  \|\|  `"API key"`), pops the orphaned user message off history, and re-throws — so a bad key surfaces as a clean error rather than 3x-retrying a call that can't succeed |
+| LLM request fails (network) | `complete()` retries up to 3 times with backoff, then throws; `agent.ts:sendMessage()` retries once more itself on non-auth errors before propagating; `agenticTurn()`'s call site catches and `warn()`s the message, returning an empty response array rather than crashing the process |
+| Invalid API key (401/403) | `complete()` throws immediately (no retry, by design); `sendMessage()` explicitly does **not** retry auth errors either (checks `err.message.includes("Invalid")`  \|\|  `"API key"`), pops the orphaned user message off history, and re-throws — so a bad key surfaces as a clean error rather than 3x-retrying a call that can't succeed |
 | Rate limit (429) | Backoff using `Retry-After` header if present, else `attempt * 15`s, up to the retry budget, then a clear "rate limit exceeded, wait Ns" error |
 | Malformed / unparseable LLM response | Patch parsing: `parsePatchOperations()` never throws — anything that doesn't match a marker regex is just absent from `operations`, with issues recorded in `parseErrors` (only surfaced as `warn()` calls in `extractPatchesFromResponse`); JSON-shaped responses (explore/scaffold sub-agents) use `result.match(/\{[\s\S]*\}/)` then `JSON.parse` in a `try/catch`, returning `null` on failure so callers can fall back |
 | Patch can't be parsed / has no markers | `proposeAndApply` returns an empty `PatchResult[]`; in `agenticTurn`, this falls through to the command-extraction branch, so a response with neither patches nor commands is effectively a no-op turn (the agent "said something" but changed nothing) |
@@ -1119,8 +1132,8 @@ pipelines (it's slow and makes real LLM calls, so it isn't part of the fast inne
 2. Write `cli/lib/adapters/<name>.ts` exporting `(endpoint: Endpoint, payload: ChatPayload) =>
    Promise<Response>` — your job is entirely request/response translation; the response **must**
    ultimately resolve to (or synthesize) the OpenAI shape `{choices: [{message: {content},
-   finish_reason}]}` (or, for streaming, re-encode as OpenAI-style SSE `data: {choices: [{delta:
-   {content}}]}` lines) — every downstream consumer (`llm.ts`, `agent.ts`) only understands that
+   finish_reason}]}` (or, for streaming, pass `normalizeStream()` a function that maps each event to its text,
+   finish reason and usage) — every downstream consumer (`llm.ts`, `agent.ts`) only understands that
    shape.
 3. Add one `case` to `cli/lib/adapters/dispatch.ts`.
 4. Add UI support for selecting it in `cli/config.ts`'s `addEndpoint()` compatibility menu.
@@ -1219,7 +1232,7 @@ semi-autonomously without a human confirming every single step."
 - **Recursive control flow with bounded depth** — `agenticTurn()`.
 - **Filesystem safety primitives** — atomic write (temp+rename), pre-mutation backup, positional
   string splicing to avoid `String.replace()`'s first-match bug.
-- **Retry/backoff and idempotent-ish design under network failure** — `fetchWithRetry`'s
+- **Retry/backoff and idempotent-ish design under network failure** — `complete()`'s
   status-code-driven retry policy, auth-errors-never-retry as a deliberate exception.
 - **Prompt/context engineering as an explicit budget problem** — character-based token estimation
   and history trimming, LLM-scored file relevance filtering to stay within a context budget.

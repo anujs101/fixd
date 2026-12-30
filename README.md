@@ -69,13 +69,13 @@ bun build --compile --outfile fixd --define "FIXD_BUILD_VERSION:'0.3.0'" cli/ind
 ### Doctor Pipeline
 
 ```
-Stack Discovery → Checker Plugins (7, parallel) → Issue Graph →
+Stack Discovery → Checker Plugins (8, parallel) → Issue Graph →
 Severity-Tiered Display → Execution Plan → LLM Analysis →
 Repair Loop (re-scan → re-check → fix → verify, up to 3 iterations) →
 Interactive Chat
 ```
 
-- **7 deterministic checker plugins** run before any LLM is called
+- **8 deterministic checker plugins** run before any LLM is called
 - **Issue Dependency Graph** identifies root causes from multiple evidence sources
 - **Repository-driven repair loop**: fresh prompt each iteration, duplicate detection, loop detection
 - **Minimal sufficient change**: per-category repair strategies, EDIT default over WRITE
@@ -85,6 +85,12 @@ Interactive Chat
 Endpoint-based config in `~/.config/fixd/config.json`. Four compatibility
 adapters: OpenAI-compatible (Groq, OpenRouter, Together, Azure, vLLM, LM Studio),
 Anthropic, Gemini, Ollama. Legacy env vars auto-migrated.
+
+Replies are streamed, so a slow model can take as long as it needs while it
+keeps sending. Fixd stops waiting after 2 minutes of silence
+(`FIXD_REQUEST_TIMEOUT_MS`) or when the session reaches 10 minutes
+(`FIXD_BUDGET_ELAPSED_MS`). It retries a dropped connection, and asks once more
+with a larger output limit when a reply is cut off.
 
 ### Safety
 

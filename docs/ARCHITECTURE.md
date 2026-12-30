@@ -17,7 +17,7 @@ fixd/
 │   ├── undo.ts                # Backup restoration
 │   ├── update.ts              # Self-update from npm
 │   └── lib/                   # Shared modules
-│       ├── llm.ts             # Endpoint-based LLM client
+│       ├── llm.ts             # Endpoint-based LLM client: streaming, retries, cut-off replies
 │       ├── agent.ts           # Session state + system prompt
 │       ├── endpoints.ts       # Endpoint config + migration
 │       ├── discovery.ts       # Stack Discovery Engine

@@ -3,7 +3,8 @@
 // Local endpoints typically have no API key.
 
 import type { Endpoint } from "../endpoints.js";
-import type { ChatPayload } from "./openai.js";
+import { REUSE_CONNECTIONS, type ChatPayload } from "./openai.js";
+import { normalizeStream } from "./stream.js";
 
 export async function ollamaFetch(
   endpoint: Endpoint,
@@ -35,6 +36,7 @@ export async function ollamaFetch(
     method: "POST",
     signal: payload.signal,
     redirect: payload.redirect,
+    keepalive: REUSE_CONNECTIONS,
     headers,
     body: JSON.stringify(body),
   });
@@ -48,7 +50,7 @@ export async function ollamaFetch(
       usage: { prompt_tokens: (data as any).prompt_eval_count, completion_tokens: (data as any).eval_count },
       choices: [{
         message: { role: "assistant", content },
-        finish_reason: (data as any)?.done ? "stop" : "length",
+        finish_reason: (data as any)?.done && (data as any).done_reason !== "length" ? "stop" : "length",
       }],
     };
     return new Response(JSON.stringify(normalized), {
@@ -57,42 +59,9 @@ export async function ollamaFetch(
     });
   }
 
-  // Ollama streaming: NDJSON (one JSON object per line)
-  const reader = res.body?.getReader();
-  if (!reader) throw new Error("No response body for streaming request");
-
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
-    async start(controller) {
-      const decoder = new TextDecoder();
-      let buffer = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) {
-          controller.enqueue(encoder.encode("data: [DONE]\n"));
-          controller.close();
-          return;
-        }
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          try {
-            const event = JSON.parse(line);
-            const text = event?.message?.content;
-            if (text) {
-              const oai = { choices: [{ delta: { content: text } }] };
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify(oai)}\n`));
-            }
-          } catch { /* skip */ }
-        }
-      }
-    },
-  });
-
-  return new Response(stream, {
-    status: res.status,
-    headers: { "content-type": "text/event-stream" },
-  });
+  return normalizeStream(res, event => ({
+    text: event.message?.content, model: event.model, error: event.error,
+    ...(event.done && { finish: event.done_reason === "length" ? "length" : "stop",
+      usage: { prompt_tokens: event.prompt_eval_count, completion_tokens: event.eval_count } }),
+  }));
 }

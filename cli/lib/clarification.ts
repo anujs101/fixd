@@ -4,7 +4,7 @@
 // the answer into a requirement for the repair plus a check for its verification.
 
 import { stripVTControlCharacters } from "node:util";
-import { agentWantsToRun, confirm, info, prompt, section, success, warn } from "./display.js";
+import { agentWantsToRun, confirm, info, prompt, section, spin, success, warn } from "./display.js";
 import { ask } from "./llm.js";
 import { clearRequirementCheck, establishRequirementCheck, markRequirementUnverified, REQUIREMENT_CHECK,
     type RequirementCheck } from "./semantic-checks.js";
@@ -141,8 +141,10 @@ export async function clarifyRequirements({ root, request, evidence, confirmed }
     for (let unusable = 0; unusable < 2;) {
         const mayAsk = confirmed.length - answeredBefore < MAX_QUESTIONS;
         let assessment: Assessment;
+        const spinner = spin("checking whether the request settles every decision...");
         try {
-            assessment = parseAssessment(await ask(assessmentPrompt(request, evidence, confirmed, mayAsk, correction), "diagnose", ASSESSOR));
+            assessment = parseAssessment(await ask(assessmentPrompt(request, evidence, confirmed, mayAsk, correction), "diagnose", ASSESSOR)
+                .finally(() => spinner.stop()));
         } catch (error) {
             warn(error instanceof Error ? error.message : "Requirement assessment failed");
             break;

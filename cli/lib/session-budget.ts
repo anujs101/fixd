@@ -98,16 +98,35 @@ export function toolDeadline(capMs: number, diagnostic = false): number {
     return Math.min(cap, remainingMs());
 }
 
-/** Reasoning models can need longer than the default minute. FIXD_REQUEST_TIMEOUT_MS changes it for model requests. */
-export function modelRequestTimeout(): number {
+/** FIXD_REQUEST_TIMEOUT_MS sets the wait for model requests: the silence allowed in a streamed reply, or the time for a whole one. */
+export function modelRequestTimeout(fallback = 60_000): number {
     const configured = Number(process.env.FIXD_REQUEST_TIMEOUT_MS);
-    return Number.isSafeInteger(configured) && configured >= 1000 && configured <= 3_600_000 ? configured : 60_000;
+    return Number.isSafeInteger(configured) && configured >= 1000 && configured <= 3_600_000 ? configured : fallback;
 }
 
 export function requestDeadline(capMs = 60_000): AbortSignal {
-    const deadline = AbortSignal.timeout(Math.min(capMs, remainingMs()));
+    const deadline = AbortSignal.timeout(Math.min(capMs, remainingMs(), 2_147_483_647));
     const signal = sessionInteraction()?.signal;
     return signal ? AbortSignal.any([deadline, signal]) : deadline;
+}
+
+/** Ends a request that goes quiet, is cancelled or outlasts the session. A long request is fine while it stays active. */
+export function quietDeadline(quietMs: number) {
+    const silence = new AbortController();
+    const timer = setTimeout(() => silence.abort(new DOMException("No activity", "TimeoutError")), quietMs);
+    return {
+        signal: AbortSignal.any([silence.signal, requestDeadline(Infinity)]),
+        active: () => { timer.refresh(); },
+        quiet: () => silence.signal.aborted,
+        stop: () => { clearTimeout(timer); },
+    };
+}
+
+/** Whether the budget covers a request, without ending the session when it does not. */
+export function budgetCovers(request: Partial<Record<Counter, number>>): boolean {
+    const session = context.getStore();
+    return !session || !session.termination.startsWith("budget:") && (Object.entries(request) as Array<[Counter, number]>)
+        .every(([resource, amount]) => session.counters[resource] + amount <= session.limits[resource]);
 }
 
 export function event(kind: string, fields: Record<string, EventValue>): void {

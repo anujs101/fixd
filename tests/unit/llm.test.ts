@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { ask, askStream, chat, pickModel } from "../../cli/lib/llm.js";
+import { ask, chat, pickModel } from "../../cli/lib/llm.js";
 import { emptyConfig, getConfig, invalidateConfig } from "../../cli/lib/endpoints.js";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -17,12 +17,6 @@ function streamResponse(chunks: string[]): Response {
       controller.close();
     },
   }));
-}
-
-async function collect(stream: AsyncGenerator<string>): Promise<string[]> {
-  const chunks: string[] = [];
-  for await (const chunk of stream) chunks.push(chunk);
-  return chunks;
 }
 
 // ── Test endpoint config ──────────────────────────────────────────────────────
@@ -66,6 +60,7 @@ vi.mock("../../cli/lib/endpoints.js", async () => {
 vi.mock("../../cli/lib/display.js", () => ({
   printHeader: vi.fn(),
   spin: vi.fn(() => ({ stop: vi.fn() })),
+  spinnerNote: vi.fn(),
   section: vi.fn(),
   info: vi.fn(),
   warn: vi.fn(),
@@ -192,27 +187,32 @@ describe("LLM client", () => {
 
   // ── Streaming tests ─────────────────────────────────────────────────────
 
-  test("askStream yields chunks incrementally", async () => {
+  test("a streamed reply reports its text as it arrives", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => streamResponse([
       'data: {"choices":[{"delta":{"content":"a"}}]}\n',
       'data: {"choices":[{"delta":{"content":"b"}}]}\n',
       "data: [DONE]\n",
     ])));
-    await expect(collect(askStream("hi", "classify"))).resolves.toEqual(["a", "b"]);
+    const seen: string[] = [];
+    await expect(ask("hi", "classify", undefined, text => seen.push(text))).resolves.toBe("ab");
+    expect(seen).toEqual(["a", "ab"]);
   });
 
-  test("askStream strips think blocks across chunk boundaries", async () => {
+  test("think blocks are stripped across chunk boundaries, also from progress", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => streamResponse([
       'data: {"choices":[{"delta":{"content":"<think>rea"}}]}\n',
       'data: {"choices":[{"delta":{"content":"son</think>public"}}]}\n',
       "data: [DONE]\n",
     ])));
-    await expect(collect(askStream("hi", "classify"))).resolves.toEqual(["public"]);
+    const seen: string[] = [];
+    await expect(ask("hi", "classify", undefined, text => seen.push(text))).resolves.toBe("public");
+    expect(seen.at(-1)).toBe("public");
+    expect(seen.join("")).not.toContain("rea");
   });
 
-  test("askStream handles DONE terminator cleanly", async () => {
+  test("a stream with only a DONE terminator is an empty reply", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => streamResponse(["data: [DONE]\n"])));
-    await expect(collect(askStream("hi", "classify"))).resolves.toEqual([]);
+    await expect(ask("hi", "classify")).resolves.toBe("");
   });
 });
 
@@ -245,6 +245,7 @@ describe("route-aware failures", () => {
     [429, "rate-limit"],
     [408, "timeout"],
     [503, "unavailable"],
+    [529, "unavailable"],
     [400, "rejected"],
   ] as const)("HTTP %i is classified as %s on the actual endpoint and model", async (status, kind) => {
     const { evaluationCompletion } = await import("../../cli/lib/llm.js");

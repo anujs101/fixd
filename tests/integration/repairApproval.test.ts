@@ -18,6 +18,7 @@ import { withSemanticChecks } from "../../cli/lib/semantic-checks.js";
 import { loadJournal } from "../../cli/lib/file-journal.js";
 import { runDoctor } from "../../cli/doctor.js";
 
+const ui = vi.hoisted(() => ({ spinning: 0 }));
 vi.mock("../../cli/lib/llm.js", async importOriginal => ({
     ...await importOriginal<typeof import("../../cli/lib/llm.js")>(),
     ask: vi.fn(async () => '{"decision":"proceed"}'),
@@ -41,7 +42,7 @@ vi.mock("../../cli/lib/display.js", () => ({
     success: vi.fn(),
     prompt: vi.fn(async () => "exit"),
     bye: vi.fn(),
-    spin: () => ({ stop() {} }),
+    spin: () => { ui.spinning++; return { stop() { ui.spinning--; } }; },
 }));
 
 let root: string;
@@ -91,6 +92,22 @@ test("repair previews and applies an approved patch through the real patcher", a
     await runFixture();
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(await readFile(file, "utf8")).toBe("after");
+});
+
+test("a spinner runs while the model is asked for a repair, and never during a question", async () => {
+    const seen: [string, boolean][] = [];
+    const note = (step: string) => { seen.push([step, ui.spinning > 0]); };
+    vi.mocked(sendMessage).mockImplementationOnce(async () => { note("repair"); throw new Error("no reply"); });
+    vi.mocked(sendMessage).mockImplementationOnce(async () => {
+        note("repair");
+        return [{ text: "<<<EDIT: sample.ts>>>\n<<<SEARCH>>>\nbefore\n<<<REPLACE>>>\nafter\n<<<END>>>" }];
+    });
+    vi.mocked(confirm).mockImplementation(async () => { note("confirm"); return true; });
+    ui.spinning = 0;
+    await runFixture();
+    await runFixture();
+    expect(seen).toEqual([["repair", true], ["repair", true], ["confirm", false]]);
+    expect(ui.spinning).toBe(0);
 });
 
 test("repair stops after the user declines", async () => {
