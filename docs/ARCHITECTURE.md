@@ -61,10 +61,10 @@ fixd/
 │   ├── scanFiles.ts           # Project scanner (never throws)
 │   ├── fixEnv.ts              # 7 hardcoded issue detectors + auto-fixers
 │   └── executeCommand.ts      # Safe command execution (never throws)
-├── tests/                     # 18 test files (174 tests)
+├── tests/                     # Unit, integration and acceptance tests
 │   ├── unit/                  # 10 unit test files
 │   ├── integration/           # 2 integration test files
-│   ├── acceptance/            # 6 end-to-end test files (22 tests)
+│   ├── acceptance/            # End-to-end tests that call configured providers
 │   └── fixtures/              # Test project templates
 ├── docs/                      # Documentation
 ├── .claude/                   # Claude Code project context

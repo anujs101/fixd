@@ -18,7 +18,7 @@ node dist/cli/index.js status  # auto-migrates
 ## Workflow
 
 1. Create a feature branch: `git checkout -b feat/your-feature`
-2. Make changes. Follow `.claude/CONVENTIONS.md`.
+2. Make changes. Match the style of the surrounding code.
 3. Build and test: `npm run build && npm test`
 4. For runtime changes, verify through automation:
    ```bash
@@ -38,7 +38,8 @@ node dist/cli/index.js status  # auto-migrates
 ## PR Guidelines
 
 - Keep changes focused. One issue per PR.
-- Run `npm test` (174 tests) and `npm run acceptance` (22 tests) before submitting.
+- Run `npm test` and `npx tsc -p tsconfig.cli.json --noEmit` before submitting. CI runs both. They need no API keys.
+- `npm run acceptance` calls configured model providers and can cost money. Run it only if your change needs it.
 - For runtime changes, include automation verification in PR description.
 - Follow commit format: `type: description`
 
@@ -46,7 +47,7 @@ node dist/cli/index.js status  # auto-migrates
 
 - Correctness: does the change fix the issue?
 - Safety: does it introduce new failure modes?
-- Conventions: `.claude/CONVENTIONS.md`
+- Conventions: does it match the surrounding code?
 - Tests: are new paths tested?
 - Docs: are new features documented?
 

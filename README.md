@@ -150,11 +150,11 @@ $ fixd doctor
 
 ```bash
 git clone https://github.com/anujs101/fixd.git
-cd fixd && npm install && npm test  # 174 tests
+cd fixd && npm install && npm test
 ```
 
 See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 ## License
 
-MIT
+[MIT](LICENSE)
