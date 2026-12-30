@@ -22,6 +22,10 @@ function configuredLimits() {
     }
     return limits;
 }
+const elapsedLimitIsSet = () => {
+    const value = Number(process.env.FIXD_BUDGET_ELAPSED_MS);
+    return Number.isSafeInteger(value) && value > 0 && value <= 2_147_483_647;
+};
 
 export class BudgetExceeded extends Error {
     constructor(readonly resource: keyof typeof defaults) {
@@ -40,7 +44,9 @@ class Session {
     persisted = 0;
     persistenceFailed = false;
     telemetryLoss = false;
-    constructor(readonly limits: typeof defaults) {}
+    offClockMs = 0;
+    /** An elapsed limit that someone chose counts everything. The default one leaves out the project's own tests. */
+    constructor(readonly limits: typeof defaults, readonly strictClock: boolean) {}
 }
 const context = new AsyncLocalStorage<Session>();
 
@@ -75,7 +81,7 @@ export function remainingMs(): number {
         signal.throwIfAborted();
     }
     if (!session) return Infinity;
-    const remaining = session.limits.elapsedMs - (Math.round(performance.now() - session.started));
+    const remaining = session.limits.elapsedMs - Math.round(performance.now() - session.started - session.offClockMs);
     if (remaining <= 0) {
         if (session.termination !== "budget:elapsedMs") {
             session.termination = "budget:elapsedMs";
@@ -91,11 +97,27 @@ export function sessionStopReason(): string | null {
     catch (error) { return (error as Error).message; }
 }
 
+function toolCap(capMs: number): number {
+    const limit = Number(process.env.FIXD_TOOL_TIMEOUT_MS);
+    return Number.isSafeInteger(limit) && limit > 0 ? Math.min(capMs, limit) : capMs;
+}
+
 export function toolDeadline(capMs: number, diagnostic = false): number {
     if (diagnostic && process.env.FIXD_METER_DIAGNOSTICS === "1") consumeBudget({ toolCalls: 1 });
-    const limit = Number(process.env.FIXD_TOOL_TIMEOUT_MS);
-    const cap = Number.isSafeInteger(limit) && limit > 0 ? Math.min(capMs, limit) : capMs;
-    return Math.min(cap, remainingMs());
+    return Math.min(toolCap(capMs), remainingMs());
+}
+
+/**
+ * Runs one of the project's own checks, one at a time. The length of a test suite says nothing about whether
+ * Fixd is stuck, so it does not use up the default session limit. Each check has its own limit instead.
+ */
+export async function runOffClock<T>(capMs: number, run: (deadlineMs: number) => Promise<T>): Promise<T> {
+    const session = context.getStore();
+    const remaining = remainingMs();
+    if (!session || session.strictClock) return run(Math.min(toolCap(capMs), remaining));
+    const started = performance.now();
+    try { return await run(toolCap(capMs)); }
+    finally { session.offClockMs += performance.now() - started; }
 }
 
 /** FIXD_REQUEST_TIMEOUT_MS sets the wait for model requests: the silence allowed in a streamed reply, or the time for a whole one. */
@@ -149,7 +171,7 @@ export function event(kind: string, fields: Record<string, EventValue>): void {
 }
 
 export async function withSessionBudget<T>(run: () => Promise<T>, root?: string, overrides: Partial<typeof defaults> = {}): Promise<T> {
-    const session = new Session({ ...configuredLimits(), ...overrides });
+    const session = new Session({ ...configuredLimits(), ...overrides }, overrides.elapsedMs !== undefined || elapsedLimitIsSet());
     return context.run(session, async () => {
         try {
             if (root && !sessionInteraction()) {

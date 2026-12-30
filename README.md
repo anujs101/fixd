@@ -80,6 +80,13 @@ Interactive Chat
 - **Repository-driven repair loop**: fresh prompt each iteration, duplicate detection, loop detection
 - **Minimal sufficient change**: per-category repair strategies, EDIT default over WRITE
 
+### Project tests
+
+Each test command fixd finds may run for 5 minutes. `FIXD_CHECK_TIMEOUT_MS`
+raises that to at most 30 minutes, and `.fixd-checks.json` sets it per check.
+When a check runs out of time or you press Ctrl+C, everything it started is
+stopped too.
+
 ### LLM Routing
 
 Endpoint-based config in `~/.config/fixd/config.json`. Four compatibility
@@ -89,7 +96,7 @@ Anthropic, Gemini, Ollama. Legacy env vars auto-migrated.
 Replies are streamed, so a slow model can take as long as it needs while it
 keeps sending. Fixd stops waiting after 2 minutes of silence
 (`FIXD_REQUEST_TIMEOUT_MS`) or when the session reaches 10 minutes
-(`FIXD_BUDGET_ELAPSED_MS`). It retries a dropped connection, and asks once more
+(`FIXD_BUDGET_ELAPSED_MS`), not counting the time your own tests take. It retries a dropped connection, and asks once more
 with a larger output limit when a reply is cut off.
 
 ### Safety

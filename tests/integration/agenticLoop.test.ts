@@ -29,6 +29,7 @@ vi.mock("../../cli/lib/display.js", () => ({
   agentWantsToRun: vi.fn(),
   printCommandResult: vi.fn(),
   spin: vi.fn(() => ({ stop: vi.fn() })),
+  spinnerNote: vi.fn(),
   section: vi.fn(),
   info: vi.fn(),
   warn: vi.fn(),
